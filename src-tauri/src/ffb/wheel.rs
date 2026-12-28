@@ -215,10 +215,49 @@ pub struct DeviceInfo {
     pub name: String,
 }
 
+const UNKNOWN_DEVICE: &str = "Unknown device";
+
+/// One physical base can enumerate several times under one name: Fanatec registers
+/// its force-feedback driver by USB id, so every HID collection of a ClubSport V2.5
+/// is listed as a haptic device, and only one of the three opens (the others fail
+/// at "Resetting device"). Entries sharing a name are therefore treated as ONE
+/// wheel. A device that gives no name says nothing about what it is, so those are
+/// never merged.
+fn same_wheel(a: &DeviceInfo, b: &DeviceInfo) -> bool {
+    a.index == b.index || (a.name == b.name && a.name != UNKNOWN_DEVICE)
+}
+
+/// The driver-facing list: the first entry of each wheel stands for all of them.
+fn one_row_per_wheel(all: &[DeviceInfo]) -> Vec<DeviceInfo> {
+    let mut rows: Vec<DeviceInfo> = Vec::new();
+    for d in all {
+        if !rows.iter().any(|r| same_wheel(r, d)) {
+            rows.push(d.clone());
+        }
+    }
+    rows
+}
+
+/// Every entry of the wheel `index` belongs to, in the order to try them: the one
+/// that last opened first, so a reopen does not poke the dead ones on its way.
+fn open_order(all: &[DeviceInfo], index: i32, last_good: Option<i32>) -> Vec<i32> {
+    let Some(chosen) = all.iter().find(|d| d.index == index) else {
+        return Vec::new();
+    };
+    let mut order: Vec<i32> =
+        all.iter().filter(|d| same_wheel(chosen, d)).map(|d| d.index).collect();
+    order.sort_by_key(|i| Some(*i) != last_good);
+    order
+}
+
 pub struct WheelOutput {
     inited: bool,
     haptic: *mut sys::SDL_Haptic,
+    /// The entry actually open, an index into `devices`. The UI is given its
+    /// wheel's row instead (`active_index`).
     active_idx: i32,
+    /// The entry that last opened; see `open_order`.
+    last_good: Option<i32>,
     eff_constant: i32,
     eff_damper: i32,
     eff_friction: i32,
@@ -253,6 +292,7 @@ impl WheelOutput {
             inited: false,
             haptic: std::ptr::null_mut(),
             active_idx: -1,
+            last_good: None,
             eff_constant: -1,
             eff_damper: -1,
             eff_friction: -1,
@@ -301,7 +341,7 @@ impl WheelOutput {
             for i in 0..n {
                 let nm = sys::SDL_HapticName(i);
                 let name = if nm.is_null() {
-                    "Unknown device".to_string()
+                    UNKNOWN_DEVICE.to_string()
                 } else {
                     CStr::from_ptr(nm).to_string_lossy().into_owned()
                 };
@@ -310,12 +350,18 @@ impl WheelOutput {
         }
     }
 
+    /// One row per wheel, not per entry (see `same_wheel`).
     pub fn devices(&self) -> Vec<DeviceInfo> {
-        self.devices.clone()
+        one_row_per_wheel(&self.devices)
     }
 
+    /// The open wheel's row in `devices()`, -1 when nothing is open.
     pub fn active_index(&self) -> i32 {
-        self.active_idx
+        self.devices
+            .iter()
+            .find(|d| d.index == self.active_idx)
+            .and_then(|open| self.devices.iter().find(|d| same_wheel(d, open)))
+            .map_or(-1, |d| d.index)
     }
 
     pub fn device_name(&self) -> Option<String> {
@@ -357,7 +403,33 @@ impl WheelOutput {
         !self.haptic.is_null() && self.eff_sine >= 0
     }
 
+    /// Open a wheel by its row, trying each of its entries until one takes.
     pub fn open_device(&mut self, index: i32) -> Result<String, String> {
+        let order = open_order(&self.devices, index, self.last_good);
+        let mut first_err = None;
+        for i in order {
+            match self.open_entry(i) {
+                Ok(name) => {
+                    self.last_good = Some(i);
+                    return Ok(name);
+                }
+                Err(e) => {
+                    log::info!("[ffb] entry {i} did not open: {e}");
+                    first_err.get_or_insert(e);
+                }
+            }
+        }
+        match first_err {
+            Some(e) => {
+                self.error = e.clone();
+                Err(e)
+            }
+            // No such row: `open_entry` closes the old wheel and says so.
+            None => self.open_entry(index),
+        }
+    }
+
+    fn open_entry(&mut self, index: i32) -> Result<String, String> {
         self.close_device();
         // Drop the old choice before we know the new one takes — otherwise a
         // failed switch from A to B would leave the recovery path quietly
@@ -799,6 +871,35 @@ impl Drop for WheelOutput {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn entries(names: &[&str]) -> Vec<DeviceInfo> {
+        names
+            .iter()
+            .enumerate()
+            .map(|(i, n)| DeviceInfo { index: i as i32, name: n.to_string() })
+            .collect()
+    }
+
+    #[test]
+    fn a_base_listed_three_times_is_one_row() {
+        let all = entries(&["Fanatec", "Fanatec", "Simucube", "Fanatec"]);
+        let rows = one_row_per_wheel(&all);
+        assert_eq!(rows.iter().map(|d| d.index).collect::<Vec<_>>(), [0, 2]);
+        // Unnamed devices could be anything, so each keeps its own row.
+        let unnamed = entries(&[UNKNOWN_DEVICE, UNKNOWN_DEVICE]);
+        assert_eq!(one_row_per_wheel(&unnamed).len(), 2);
+    }
+
+    #[test]
+    fn opening_a_row_tries_its_own_entries_and_the_last_good_one_first() {
+        let all = entries(&["Fanatec", "Fanatec", "Simucube", "Fanatec"]);
+        assert_eq!(open_order(&all, 0, None), [0, 1, 3]);
+        assert_eq!(open_order(&all, 0, Some(3)), [3, 0, 1]);
+        // A last-good entry of another wheel changes nothing.
+        assert_eq!(open_order(&all, 2, Some(3)), [2]);
+        assert!(open_order(&all, 9, None).is_empty());
+        assert!(open_order(&all, -1, None).is_empty());
+    }
 
     #[test]
     fn a_device_whose_driver_lies_is_never_repaired() {
