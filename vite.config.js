@@ -103,6 +103,11 @@ export default defineConfig({
     // running dev server).
     port: process.env.PORT ? Number(process.env.PORT) : 1420,
     strictPort: false,
+    // Nothing in the page comes from src-tauri, and watching it is fatal on
+    // Windows: while cargo links, the DLL in target/ is locked, fs.watch throws
+    // EBUSY and Vite exits, taking `tauri dev` with it. Tauri's CLI watches the
+    // Rust sources itself, so rebuilds on a Rust edit still happen.
+    watch: { ignored: ["**/src-tauri/**"] },
   },
   // The Kokoro TTS worker (src/lib/kokoroWorker.js) lazily import()s kokoro-js,
   // which splits the worker bundle into chunks — only the "es" worker format
