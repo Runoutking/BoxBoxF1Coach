@@ -1,14 +1,13 @@
 // ─── SHELL ──────────────────────────────────────────────────────────────────
-// The persistent app chrome for the redesigned "Cockpit" GUI: a brand mark, the
-// floating centre switcher (Dashboard / Live / Analytics / Coach + ⚙ Settings)
-// with the UDP + AI status pills, and a right-hand driver chip. Each screen draws
-// its own top bar below this; the body is a single scroll area holding `children`.
+// The persistent app chrome: a brand mark, the main nav, the Telemetry / AI / FFB
+// lights and the driver menu. Each screen draws its own top bar below this; the
+// body is a single scroll area holding `children`.
 //
 // Screen ids map the handoff's D/A/B/C/S onto the app's internal tab values:
 //   Dashboard→"dashboard"  Live→"live"  Analytics→"compare"  Coach→"coach"  ⚙→"setup"
 //
-// THREE LAYOUTS, not one that stretches. On desktop/tablet the nav is a floating
-// pill centred in the top chrome. On a PHONE that row cannot fit — six buttons
+// THREE LAYOUTS, not one that stretches. On desktop/tablet the nav is a row
+// across the top. On a PHONE that row cannot fit — six buttons
 // plus three status pills plus a gear, all `whiteSpace: nowrap` — so the nav
 // moves to a fixed bottom tab bar and the header collapses to ~52px. That is a
 // structural change, which is why it keys off `useViewport()` rather than a
@@ -23,9 +22,11 @@
 // no vertical space at all, carries the same five labels, and gives the content
 // the full height. Nothing else about the screens changes.
 
+import { useEffect, useRef, useState } from "react";
 import { C, FONT } from "../lib/ui/tokens.js";
 import { isAndroid, openExternal, KOFI_URL } from "../lib/env.js";
 import { useViewport } from "../hooks/useViewport.jsx";
+import { Btn, Check, DriverTile } from "./ui/controls.jsx";
 
 // FFB is desktop-only — the Rust engine behind it is cfg'd out of the Android
 // build, so the tab would open on a panel that can only ever say "WAITING…".
@@ -39,18 +40,11 @@ const NAV = [
   ...(isAndroid ? [] : [["ffb", "FFB"]]),
 ];
 
-const navBtn = (active) => ({
-  padding: "7px 14px",
-  borderRadius: 8,
-  border: `1px solid ${active ? C.blue : "transparent"}`,
-  background: active ? C.elevated : "transparent",
-  color: active ? "#fff" : "#9aa3b5",
-  fontSize: 13,
-  fontWeight: 700,
-  letterSpacing: 0.3,
-  cursor: "pointer",
-  fontFamily: FONT.ui,
-  whiteSpace: "nowrap",
+const navBtn = (active, pad) => ({
+  display: "inline-flex", alignItems: "center", gap: 8, minHeight: 44, padding: `0 ${pad}px`,
+  borderRadius: 8, border: `1px solid ${active ? C.rim : "transparent"}`,
+  background: active ? C.cta : "transparent", color: active ? C.onCta : C.text,
+  fontSize: 15, fontWeight: active ? 700 : 600, cursor: "pointer", fontFamily: FONT.ui, whiteSpace: "nowrap",
 });
 
 // Bottom-bar tab. Full width share, generous vertical hit area (the whole cell is
@@ -74,9 +68,9 @@ const tabBtn = (active) => ({
   gap: 3,
   padding: "9px 2px 7px",
   border: "none",
-  borderTop: `2px solid ${active ? C.blue : "transparent"}`,
-  background: active ? "rgba(54,113,198,.10)" : "transparent",
-  color: active ? "#fff" : "#8b94a8",
+  borderTop: `2px solid ${active ? C.edge : "transparent"}`,
+  background: active ? C.accent1f : "transparent",
+  color: active ? C.text : C.textMuted,
   fontSize: 9,
   fontWeight: 700,
   letterSpacing: 0.2,
@@ -100,9 +94,9 @@ const railBtn = (active) => ({
   minHeight: 44,
   padding: "8px 6px",
   border: "none",
-  borderLeft: `2px solid ${active ? C.blue : "transparent"}`,
-  background: active ? "rgba(54,113,198,.10)" : "transparent",
-  color: active ? "#fff" : "#8b94a8",
+  borderLeft: `2px solid ${active ? C.edge : "transparent"}`,
+  background: active ? C.accent1f : "transparent",
+  color: active ? C.text : C.textMuted,
   fontSize: 10,
   fontWeight: 700,
   letterSpacing: 0.2,
@@ -113,23 +107,92 @@ const railBtn = (active) => ({
   whiteSpace: "nowrap",
 });
 
-function StatusPill({ on, label, blink }) {
-  const color = on ? C.green : C.red;
+// What each light says. `tone`: ok = working, warn = connected but not doing its
+// job, bad = should be there and isn't, off = not set up. The shape changes with
+// the tone too (a cross, a hollow ring), so it never rests on colour alone.
+function lights({ wsConnected, demoMode, ai, ffb }) {
+  const out = [
+    demoMode ? { label: "Demo", tone: "warn", tip: "Replaying a recorded race. The game is not being read." }
+    : wsConnected ? { label: "Telemetry", tone: "ok", tip: "Receiving from the game" }
+    : { label: "Telemetry", tone: "bad", tip: "No telemetry from the game" },
+  ];
+  if (ai) out.push(
+    ai === "nokey" ? { label: "AI off", tone: "off", tip: "No OpenRouter key. Add one in Settings." }
+    : ai === "online" ? { label: "AI", tone: "ok", tip: "AI coach reachable" }
+    : ai === "checking" ? { label: "AI", tone: "off", tip: "Checking the AI coach" }
+    : { label: "AI", tone: "bad", tip: "AI coach can't be reached" });
+  if (ffb) out.push(
+    ffb.connected && ffb.enabled ? { label: "FFB", tone: "ok", tip: "Wheel connected, force on" }
+    : ffb.connected ? { label: "FFB off", tone: "warn", tip: "Wheel connected, force off" }
+    : ffb.open ? { label: "FFB", tone: "bad", tip: "Wheel lost, reconnecting" }
+    : { label: "FFB", tone: "bad", tip: "No wheel connected" });
+  return out;
+}
+
+const TONE = { ok: C.green, warn: C.yellow, bad: C.red, off: C.ctl };
+
+function Light({ tone, size = 11 }) {
+  const c = TONE[tone];
+  if (tone === "bad") {
+    return (
+      <svg width={size} height={size} viewBox="0 0 12 12" stroke={c} strokeWidth="3" strokeLinecap="round" aria-hidden="true" style={{ flex: "none" }}>
+        <path d="M2 2l8 8M10 2l-8 8" />
+      </svg>
+    );
+  }
+  return <span aria-hidden="true" style={{ width: size, height: size, borderRadius: "50%", boxSizing: "border-box", flex: "none",
+    background: tone === "off" ? "transparent" : c, border: `2px solid ${c}` }} />;
+}
+
+// The signed-in driver, top right: a menu to switch between drivers in a click.
+// The phone and rail layouts open the full Switch Driver sheet instead.
+function DriverMenu({ drivers, avatars, activeDriver, onPick, onManage, showName }) {
+  const [open, setOpen] = useState(false);
+  const box = useRef(null);
+  useEffect(() => {
+    if (!open) return;
+    const away = (e) => { if (!box.current?.contains(e.target)) setOpen(false); };
+    const esc = (e) => { if (e.key === "Escape") { setOpen(false); box.current?.querySelector("button")?.focus(); } };
+    document.addEventListener("pointerdown", away);
+    document.addEventListener("keydown", esc);
+    return () => { document.removeEventListener("pointerdown", away); document.removeEventListener("keydown", esc); };
+  }, [open]);
+  const active = drivers.find((d) => d.name === activeDriver) || drivers[0];
+  if (!active) return null;
+  const clip = { overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" };
   return (
-    <div style={{ display: "flex", alignItems: "center", gap: 6, padding: "0 2px" }}
-      title={`${label} ${on ? "connected" : "offline"}`}>
-      <span style={{
-        width: 7, height: 7, borderRadius: "50%", background: color,
-        boxShadow: `0 0 8px ${color}`,
-        animation: on && blink ? "blink 1.6s infinite" : "none",
-      }} />
-      <span style={{ fontSize: 11, fontWeight: 700, letterSpacing: 1, color: C.textBody2 }}>{label}</span>
+    <div ref={box} style={{ position: "relative", flex: "none" }}>
+      <Btn aria-label={`Switch driver, now ${active.name}`} title={active.name} aria-expanded={open} onClick={() => setOpen((o) => !o)}
+        style={{ padding: showName ? "0 12px 0 6px" : "0 5px", gap: 9 }}>
+        <DriverTile driver={active} avatar={avatars[active.name]} />
+        {showName && <span style={{ ...clip, maxWidth: 130 }}>{active.name}</span>}
+      </Btn>
+      {open && (
+        <div style={{ position: "absolute", right: 0, top: 52, zIndex: 60, width: 260, boxSizing: "border-box", padding: 8,
+          borderRadius: 10, background: C.modal, border: `1px solid ${C.ctl}`, boxShadow: "0 12px 32px rgba(0,0,0,.35)",
+          display: "flex", flexDirection: "column", gap: 4 }}>
+          <div style={{ maxHeight: 340, overflowY: "auto", display: "flex", flexDirection: "column", gap: 4, padding: 2 }}>
+            {drivers.map((d) => {
+              const on = d.name === active.name;
+              return (
+                <Btn key={d.name} kind="quiet" aria-pressed={on} onClick={() => { onPick(d.name); setOpen(false); }}
+                  style={{ justifyContent: "flex-start", padding: "0 8px", color: C.text, flex: "none", ...(on && { borderColor: C.edge }) }}>
+                  <DriverTile driver={d} avatar={avatars[d.name]} />
+                  <span style={{ ...clip, flex: 1, textAlign: "left" }}>{d.name}</span>
+                  {on && <Check size={16} weight={3} />}
+                </Btn>
+              );
+            })}
+          </div>
+          <Btn kind="quiet" onClick={() => { onManage(); setOpen(false); }} style={{ justifyContent: "flex-start" }}>Manage drivers</Btn>
+        </div>
+      )}
     </div>
   );
 }
 
 const GearIcon = () => (
-  <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor"
+  <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" aria-hidden="true"
     strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
     <circle cx="12" cy="12" r="3"></circle>
     <path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"></path>
@@ -138,24 +201,22 @@ const GearIcon = () => (
 
 export default function Shell({
   tab, onTab, onSettings,
-  wsConnected, llmConnected, ffbConnected = false,
-  activeDriver, driverColor = "#3671C6", driverCount = 1, onDriverChip,
+  wsConnected, demoMode = false, ai = null, ffb = null,
+  drivers = [], avatars = {}, activeDriver, onDriverChip, onPickDriver, onManageDrivers,
   children,
 }) {
-  const { phone, rail } = useViewport();
+  const { w, phone, rail } = useViewport();
   const settingsActive = tab === "setup";
-  const initials = (activeDriver || "?").slice(0, 2).toUpperCase();
+  const status = lights({ wsConnected, demoMode, ai, ffb });
+  const me = drivers.find((d) => d.name === activeDriver) || drivers[0] || { name: "?", color: "#3671C6" };
 
   // The telemetry dot and the driver chip, shared by the phone header and the
   // landscape rail. Defined once and placed twice rather than forked, the way
   // Driving Lines' overlay clusters are.
   const udpDot = (size) => (
-    <span title={`Telemetry ${wsConnected ? "connected" : "offline"}`} style={{
-      width: size, height: size, borderRadius: "50%", flex: "none",
-      background: wsConnected ? C.green : C.red,
-      boxShadow: `0 0 8px ${wsConnected ? C.green : C.red}`,
-      animation: wsConnected ? "blink 1.6s infinite" : "none",
-    }} />
+    <span role="img" title={status[0].tip} aria-label={status[0].tip} style={{ display: "flex", flex: "none" }}>
+      <Light tone={status[0].tone} size={size} />
+    </span>
   );
   // Donate — an action in the chrome's action cluster, NOT a nav entry. It has no
   // screen to be "on", so as a tab it was borrowing the one visual language that
@@ -183,28 +244,26 @@ export default function Shell({
         display: "flex", alignItems: "center", justifyContent: "center",
         width: 44, minHeight: 44, flex: "none", borderRadius: 8,
         border: "1px solid transparent", background: "transparent",
-        color: "#c99bf0", fontSize: 16, lineHeight: 1,
+        color: C.purpleHi, fontSize: 16, lineHeight: 1,
         textDecoration: "none", fontFamily: FONT.ui,
       }}>
       ☕
     </a>
   );
 
-  const driverChip = (w) => (
-    <button onClick={onDriverChip} title="Switch driver" aria-label="Switch driver" style={{
-      width: w, height: 30, borderRadius: 8, flex: "none",
-      background: driverColor + "1f", border: `1px solid ${driverColor}`,
-      display: "flex", alignItems: "center", justifyContent: "center",
-      fontFamily: FONT.cond, fontWeight: 700, fontSize: 13, color: driverColor, cursor: "pointer",
-    }}>{initials}</button>
+  const driverChip = (
+    <button type="button" onClick={onDriverChip} title={`Switch driver, now ${me.name}`} aria-label={`Switch driver, now ${me.name}`} style={{
+      width: 44, padding: 0, border: "none", background: "transparent", flex: "none", cursor: "pointer",
+      display: "flex", alignItems: "center", justifyContent: "center", fontFamily: FONT.ui, borderRadius: 8,
+    }}><DriverTile driver={me} avatar={avatars[me.name]} /></button>
   );
 
   const gearBtn = (size) => ({
     display: "flex", alignItems: "center", justifyContent: "center",
     padding: size, borderRadius: 8,
-    border: `1px solid ${settingsActive ? C.blue : "transparent"}`,
+    border: `1px solid ${settingsActive ? C.edge : "transparent"}`,
     background: settingsActive ? C.elevated : "transparent",
-    color: settingsActive ? "#fff" : "#7b8499", cursor: "pointer", fontFamily: FONT.ui,
+    color: settingsActive ? C.text : C.textMuted, cursor: "pointer", fontFamily: FONT.ui,
   });
 
   // ── Phone: 52px header + fixed bottom tab bar ──────────────────────────────
@@ -214,7 +273,7 @@ export default function Shell({
         // dvh, not vh: mobile browsers count the collapsing URL bar in vh, so a
         // 100vh shell is taller than the visible viewport and the tab bar sits
         // just off the bottom of the screen until you scroll.
-        height: "100dvh", overflow: "hidden", background: C.bg, color: "#fff",
+        height: "100dvh", overflow: "hidden", background: C.bg, color: C.text,
         fontFamily: FONT.ui, display: "flex", flexDirection: "column",
       }}>
         <div style={{
@@ -224,7 +283,7 @@ export default function Shell({
           paddingTop: "calc(8px + env(safe-area-inset-top))",
         }}>
           <div style={{
-            width: 30, height: 30, borderRadius: 8, background: C.blue, flex: "none",
+            width: 30, height: 30, borderRadius: 8, background: C.cta, flex: "none",
             display: "flex", alignItems: "center", justifyContent: "center", overflow: "hidden",
           }}>
             <img src="/brand-logo.png" alt="F1 Coach"
@@ -234,13 +293,13 @@ export default function Shell({
 
           {/* Just the dot on a phone — the "UDP" caption is redundant beside a
               Settings screen that spells the state out in words. */}
-          {udpDot(9)}
+          {udpDot(11)}
 
           {/* Both 44 wide, as they already are 44 tall via the coarse-pointer
               floor. They were 30 and 33, which is a tall thin sliver rather than
               a target, and the header has the width to spare — the title beside
               them flexes. */}
-          {driverChip(44)}
+          {driverChip}
 
           <button onClick={onSettings} title="Settings" aria-label="Settings"
             style={{ ...gearBtn("7px 8px"), width: 44 }}>
@@ -256,7 +315,7 @@ export default function Shell({
 
         <nav style={{
           flex: "none", display: "flex", alignItems: "stretch",
-          background: "rgba(7,9,14,.96)", borderTop: `1px solid ${C.borderModal}`,
+          background: C.modal, borderTop: `1px solid ${C.borderModal}`,
           // Gesture-nav pill sits over the bottom edge otherwise.
           paddingBottom: "env(safe-area-inset-bottom)",
         }}>
@@ -272,7 +331,7 @@ export default function Shell({
   if (rail) {
     return (
       <div style={{
-        height: "100dvh", overflow: "hidden", background: C.bg, color: "#fff",
+        height: "100dvh", overflow: "hidden", background: C.bg, color: C.text,
         fontFamily: FONT.ui, display: "flex", flexDirection: "row",
       }}>
         <nav style={{
@@ -288,7 +347,7 @@ export default function Shell({
           width: "calc(78px + env(safe-area-inset-left))",
           display: "flex", flexDirection: "column",
           alignItems: "stretch", gap: 6,
-          background: "rgba(7,9,14,.96)", borderRight: `1px solid ${C.borderModal}`,
+          background: C.modal, borderRight: `1px solid ${C.borderModal}`,
           // Rotating a phone moves the notch to one of the SIDES and the gesture
           // pill to the bottom of a now-short screen, but the activity draws
           // edge-to-edge either way, so the status bar can still own the top.
@@ -323,8 +382,8 @@ export default function Shell({
           </div>
 
           <div style={{ display: "flex", flexDirection: "column", alignItems: "center", gap: 8, flex: "none" }}>
-            {udpDot(9)}
-            {driverChip(44)}
+            {udpDot(11)}
+            {driverChip}
             <button onClick={onSettings} title="Settings" aria-label="Settings"
               style={{ ...gearBtn("7px 8px"), width: 44, justifyContent: "center" }}>
               <GearIcon />
@@ -347,85 +406,59 @@ export default function Shell({
     );
   }
 
-  // ── Desktop / tablet: the original floating switcher ───────────────────────
+  // ── Desktop / tablet: one row across the top ───────────────────────────────
+  // The native window goes down to 1024 px and everything here must stay on that
+  // one row, so it sheds in two steps: first the words that repeat what the
+  // picture beside them says, then the padding.
+  const roomy = w >= 1400, tight = w < 1180;
   return (
     <div style={{
       // Fixed viewport height (not min-height): the shell must never grow past
       // the window, so panels with their own scroll area (Live's Session Laps)
       // scroll internally instead of pushing the whole page taller.
-      height: "100dvh", overflow: "hidden", background: C.bg, color: "#fff",
+      height: "100dvh", overflow: "hidden", background: C.bg, color: C.text,
       fontFamily: FONT.ui, display: "flex", flexDirection: "column",
     }}>
-      {/* ── Top chrome ── */}
-      <div style={{
-        display: "flex", alignItems: "center", gap: 16, padding: "12px 20px",
-        flex: "none", position: "relative", zIndex: 20,
+      <header style={{
+        display: "flex", alignItems: "center", gap: tight ? 10 : 20, padding: tight ? "10px 14px" : `10px ${roomy ? 32 : 20}px`,
+        flex: "none", position: "relative", zIndex: 20, background: C.surface, borderBottom: `1px solid ${C.line}`,
       }}>
-        {/* Brand */}
-        <div style={{ display: "flex", alignItems: "center", gap: 11 }}>
-          <div style={{
-            width: 69, height: 69, borderRadius: 16, background: C.blue,
-            display: "flex", alignItems: "center", justifyContent: "center",
-            boxShadow: `0 0 20px ${C.accentGlow}`, flex: "none", overflow: "hidden",
-          }}>
+        <div style={{ display: "flex", alignItems: "center", gap: 12, flex: "none" }}>
+          <span style={{ width: 44, height: 44, borderRadius: 10, background: C.cta, display: "flex", flex: "none" }}>
             <img src="/brand-logo.png" alt="F1 Coach"
-              style={{ width: "100%", height: "100%", objectFit: "contain", padding: 3, boxSizing: "border-box" }} />
-          </div>
-          <div>
-            <div style={{ fontSize: 15, fontWeight: 900, letterSpacing: 1.5, lineHeight: 1 }}>F1 Coach</div>
-            <div style={{ fontSize: 8, letterSpacing: 2.5, color: C.textFaint, textTransform: "uppercase", marginTop: 3 }}>
-              Telemetry &amp; AI Coach
-            </div>
-          </div>
-        </div>
-
-        <div style={{ flex: 1 }} />
-
-        {/* Centre switcher */}
-        <div style={{
-          display: "flex", alignItems: "center", gap: 6,
-          background: "rgba(7,9,14,.82)", backdropFilter: "blur(10px)",
-          border: `1px solid ${C.borderModal}`, borderRadius: 12, padding: 6,
-          boxShadow: "0 8px 30px rgba(0,0,0,.5)",
-        }}>
-          {NAV.map(([id, label]) => (
-            <button key={id} onClick={() => onTab(id)} aria-current={tab === id ? "page" : undefined} style={navBtn(tab === id)}>{label}</button>
-          ))}
-          <div style={{ width: 1, height: 20, background: C.borderModal, margin: "0 2px" }} />
-          <StatusPill on={wsConnected} label="UDP" blink />
-          {/* AI and FFB are desktop-only features — no pill for something the
-              build doesn't contain. */}
-          {!isAndroid && <StatusPill on={llmConnected} label="AI" />}
-          {!isAndroid && <StatusPill on={ffbConnected} label="FFB" />}
-          <button onClick={onSettings} title="Settings" aria-label="Settings" style={gearBtn("7px 9px")}>
-            <GearIcon />
-          </button>
-        </div>
-
-        <div style={{ flex: 1 }} />
-
-        {/* Driver chip */}
-        <button onClick={onDriverChip} title="Switch driver" aria-label="Switch driver" style={{
-          display: "flex", alignItems: "center", gap: 9, padding: "6px 12px 6px 8px",
-          borderRadius: 10, border: `1px solid ${C.line}`, background: C.surface,
-          cursor: "pointer", fontFamily: FONT.ui,
-        }}>
-          <span style={{
-            width: 26, height: 26, borderRadius: 7, flex: "none",
-            background: driverColor + "1f", border: `1px solid ${driverColor}`,
-            display: "flex", alignItems: "center", justifyContent: "center",
-            fontFamily: FONT.cond, fontWeight: 700, fontSize: 13, color: driverColor,
-          }}>
-            {initials}
+              style={{ width: 44, height: 44, objectFit: "contain", padding: 3, boxSizing: "border-box" }} />
           </span>
-          <div style={{ textAlign: "left", minWidth: 0 }}>
-            <div style={{ fontSize: 8, letterSpacing: 1.5, color: C.textDim, textTransform: "uppercase" }}>Driver</div>
-            <div style={{ fontSize: 12, fontWeight: 800, color: C.textHi, maxWidth: 120, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
-              {activeDriver || "—"}
-            </div>
+          {roomy && <span style={{ fontSize: 18, fontWeight: 800, whiteSpace: "nowrap" }}>F1 Coach</span>}
+        </div>
+
+        {/* Scrolls rather than wraps if a browser is sized below the native
+            window's floor: a clipped entry is a screen you cannot reach. */}
+        <nav aria-label="Main" style={{ display: "flex", gap: tight ? 0 : 4, flex: "1 1 auto", minWidth: 0,
+          overflowX: "auto", scrollbarWidth: "none", padding: 4 }}>
+          <div style={{ display: "flex", gap: "inherit", margin: "0 auto" }}>
+            {NAV.map(([id, label]) => (
+              <button key={id} type="button" onClick={() => onTab(id)} aria-current={tab === id ? "page" : undefined}
+                style={navBtn(tab === id, tight ? 10 : 14)}>{label}</button>
+            ))}
+            <button type="button" onClick={onSettings} title="Settings" aria-label="Settings"
+              aria-current={settingsActive ? "page" : undefined} style={navBtn(settingsActive, tight ? 10 : 14)}>
+              <GearIcon />{!tight && "Settings"}
+            </button>
           </div>
-        </button>
-      </div>
+        </nav>
+
+        <div role="status" aria-label="Connections" style={{ display: "flex", alignItems: "center", gap: tight ? 11 : 16, flex: "none" }}>
+          {status.map((l) => (
+            <span key={l.label} title={l.tip} aria-label={`${l.label}: ${l.tip}`} style={{ display: "inline-flex", alignItems: "center", gap: 7,
+              fontSize: tight ? 14 : 15, fontWeight: 600, whiteSpace: "nowrap" }}>
+              <Light tone={l.tone} />{l.label}
+            </span>
+          ))}
+        </div>
+
+        <DriverMenu drivers={drivers} avatars={avatars} activeDriver={activeDriver}
+          onPick={onPickDriver} onManage={onManageDrivers} showName={w >= 1240} />
+      </header>
 
       {/* ── Body ── */}
       <div style={{ flex: 1, minHeight: 0, overflowY: "auto", display: "flex", flexDirection: "column" }}>

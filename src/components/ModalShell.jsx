@@ -30,8 +30,8 @@ const FOCUSABLE = 'button:not([disabled]), [href], input:not([disabled]), select
 
 export const modalBtn = (kind = "secondary") => {
   const [border, bg, color] =
-    kind === "primary" ? [C.blue, C.blue, C.onAccent]
-    : kind === "danger" ? [C.red, C.red, "#fff"]
+    kind === "primary" ? [C.rim, C.cta, C.onCta]
+    : kind === "danger" ? [C.red, C.red, C.onData]
     : [C.borderStrong, C.surface, C.textMid];
   return {
     padding: "11px 22px", borderRadius: 9, border: `1px solid ${border}`, background: bg,
@@ -41,7 +41,7 @@ export const modalBtn = (kind = "secondary") => {
 
 export const closeBtnStyle = {
   width: 34, height: 34, borderRadius: 8, border: `1px solid ${C.borderModal}`,
-  background: C.surface, color: "#9aa3b5", fontSize: 16, cursor: "pointer", lineHeight: 1, flex: "none",
+  background: C.surface, color: C.textMid, fontSize: 16, cursor: "pointer", lineHeight: 1, flex: "none",
 };
 
 export default function ModalShell({
@@ -96,7 +96,7 @@ export default function ModalShell({
 
   return (
     <div onClick={tryClose} style={{
-      position: "fixed", inset: 0, zIndex, background: "rgba(5,7,11,.74)",
+      position: "fixed", inset: 0, zIndex, background: "rgba(5,7,11,.6)",
       backdropFilter: "blur(4px)", display: "flex", alignItems: "center", justifyContent: "center",
       fontFamily: FONT.ui, padding: 24,
     }}>

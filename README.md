@@ -14,7 +14,8 @@ an LLM race engineer that debriefs you between laps.
 ![The Live cockpit — speed, gear, ERS, sector deltas and the track map with the coaching zones the rule engine calls from](docs/screenshots/live.png)
 
 <sub>Screenshots are taken in demo mode — the app replaying a real recorded Singapore race —
-on the default livery. Team skins restyle the whole app.</sub>
+on the default team colours in dark mode. Seven team themes and a light mode restyle the whole
+app; some screenshots predate the current look.</sub>
 
 ---
 
@@ -121,7 +122,7 @@ Windows). To build it yourself instead, see
 
 Betas are on the same page, marked **Pre-release**. They install over a stable version and
 your laps, settings and driver profiles carry over. If you want a safety copy first, use
-**⚙ Settings → Driver Profile → Export Profile**. The app's update banner only announces
+**⚙ Settings → Backup → Export profile**. The app's update banner only announces
 stable releases, so a beta never appears there.
 
 ### 2. Turn on UDP telemetry in the game
@@ -136,21 +137,25 @@ In **F1 25/26**: *Settings → Telemetry Settings*
 | Port             | `20777`                                            |
 | Send Rate        | **60 Hz** (most FFB data per second)               |
 
-The app is always listening — there's no "connect" button. The **UDP** pill in the header
-goes green when packets arrive. If it doesn't, **⚙ Settings → Telemetry · UDP** says
+The app is always listening — there's no "connect" button. The **Telemetry** light in the
+header goes green when packets arrive (the **AI** and **FFB** lights beside it work the same
+way). If it doesn't, **⚙ Settings → Connection** says
 why when it can tell: another telemetry tool already holds the port, or the game is
 sending a UDP Format other than 2026.
 
 ### 3. Sign a driver
 
-Open **⚙ Settings → Driver**. Add a name, number, team and livery colour. Everything the
+Open **⚙ Settings → Drivers**. Add a name, number, team and car colour. Everything the
 app records — laps, personal bests, preferences, the coach's history — is stored per
-driver, and the team livery reskins the whole UI.
+driver. Switch driver from the name at the top right.
+
+**⚙ Settings → Appearance** sets the team colours and the mode: *Dark*, *Light* or *Match
+Windows*. Both are saved per driver.
 
 ### 4. Connect the coach (optional)
 
-In **⚙ Settings → AI Coach**, paste an **OpenRouter API key** and pick a model (default
-`anthropic/claude-3.5-haiku`; *Load models* lists everything OpenRouter offers). Without a
+In **⚙ Settings → Coach and voice**, paste an **OpenRouter API key** and pick a model (default
+`anthropic/claude-3.5-haiku`; *Load list* shows everything OpenRouter offers). Without a
 key the real-time rule engine still runs in full — you just lose the between-lap debrief.
 
 > The key is stored in plain text in the app's local storage. It never leaves your machine
@@ -159,14 +164,14 @@ key the real-time rule engine still runs in full — you just lose the between-l
 ### 5. Set up your wheel (optional)
 
 **Set the game's own force feedback strength to 0%** — the app replaces it, and the two
-can't share a wheel. Then open the **FFB** tab, pick your wheel under *Wheel Device*, and
+can't share a wheel. Then open the **FFB** tab, pick your wheel in the card at the top left, and
 choose a profile. The live monitor shows wheel torque, clipping and the grip gauges so you
 can tune with feedback; [Tuning the force feedback](#tuning-the-force-feedback) walks
 through the settings.
 
 ### 6. Try it without the game
 
-**⚙ Settings → Demo Mode → Replay session** replays a real recorded race — a 25-lap
+**⚙ Settings → Connection → Demo mode** replays a real recorded race — a 25-lap
 Singapore run that goes from mediums to intermediates when the rain arrives — through the
 whole pipeline: cockpit, coaching, voice and FFB, with no game running. Every input, racing
 line and lap time is the one that was actually driven, so the traces, the track map and the
@@ -183,12 +188,11 @@ Console telemetry works. The game will happily broadcast to another device on yo
 and the app listens on all interfaces, so:
 
 1. Run F1 Coach on a **PC or laptop on the same network** as the console.
-2. In **⚙ Settings → Telemetry · UDP**, find *This Device's Address* — click an address to
-   copy it.
+2. In **⚙ Settings → Connection**, find *This PC's address* and press **Copy**.
 3. In the game's telemetry settings on the console, set **IP Address** to that address and
    **Port** to `20777` (format 2026, 60 Hz as above).
 
-![Settings → Telemetry · UDP: the port, the demo-mode toggle, and this device's LAN address to enter on the console](docs/screenshots/console-setup.png)
+![Settings → Connection: the port, the demo-mode toggle, and this device's LAN address to enter on the console](docs/screenshots/console-setup.png)
 
 **The known limitation:** the coach's audio comes out of the PC running the app, not the
 console. So the radio calls play through whatever speakers/headset that PC is using, while
@@ -360,8 +364,8 @@ defaults (new effects off).
 - **Rear Tyre Lockup** is new and on by default. Its pitch starts at 0.8× your front lockup
   pitch, which is what a rear lock already played.
 
-**Feeling the front grip.** Two settings do most of the work, both in CUES on the Aligning
-model:
+**Feeling the front grip.** Two settings do most of the work, both under *Grip feel* on the FFB
+tab, with the Aligning torque model:
 
 - **Collapse Angle → Per Tyre** lets the app learn where each front tyre lets go, at the
   load it is carrying. Drive a few corners near the limit and its readout shows the angles
@@ -384,7 +388,7 @@ Slide 70%, Limit Cue 20% from 98%, Full-Scale Force 12,000 N.
 **A tuning order for a grainy or notchy wheel.** Change one thing at a time and drive the
 same corners after each change.
 
-1. Open **TELEMETRY** on the FFB tab and check two readings while driving:
+1. Open **Telemetry** at the bottom of the FFB tab and check two readings while driving:
    - **Physics** should read about **60 Hz**. Lower means the game's Send Rate is lower, or
      packets are being lost on the network.
    - **Knot Clock** should read **GAME**. *ARRIVAL* is normal in demo mode and for a moment
@@ -392,8 +396,8 @@ same corners after each change.
 2. **Rule out damping.** Switch off Speed Damping and Braking on Base if they are on, and
    lower the damping in your wheel base's own software. If that fixes it, the grain was the
    base rendering its damper.
-3. Only then raise **Smoothing**. The **Est. chain latency** readout under it shows what
-   each step costs. Its first term, *frames* (~8 ms), is fixed by the game sending only 60
+3. Only then raise **Smoothing**. The **Estimated delay** line under the settings shows
+   what each step costs. Its first term, *game frames* (~8 ms), is fixed by the game sending only 60
    frames a second; any wheel fed by the game pays it. Smoothing and Update Rate are the
    parts you control.
 
@@ -408,7 +412,7 @@ same corners after each change.
 - **Tick Late** is how late the average wheel update is, in microseconds. It turns yellow
   if any update in the last window was more than 1.5 ms late, which usually means a busy
   PC.
-- **CLIP** on Wheel Torque is how often the force is hitting 100%. If it's high, use
+- **Clipping** on Wheel torque is how often the force is hitting 100%. If it's high, use
   **Auto-Set** beside **Full-Scale Force** after 2–3 clean laps.
 - **The status pill** says when force is deliberately off: *PAUSED · FFB RELEASED*,
   *AI DRIVING · FFB RELEASED* (the qualifying run-up) and *AI START · FFB HELD* (the Time
@@ -423,9 +427,9 @@ Profiles you import, or edit by hand, are clamped to each slider's range when lo
 value outside it can't reverse the steering force or remove the Max Output cap.
 
 ### ⚙ Settings
-UDP port and device addresses, demo mode, units (speed, tyre temps), the coach's API key and
-model, voice engine and voice, team skins, the driver roster, and profile backup/import.
-When no telemetry is arriving, the UDP panel says why if it can tell (port taken, or the
+UDP port and device addresses, demo mode, dark or light mode and team colours, units (speed,
+tyre temps), the coach's API key and model, voice engine and voice, the driver roster, online
+leaderboards, and profile backup/import. When no telemetry is arriving, Connection says why if it can tell (port taken, or the
 wrong UDP Format). Profile backups now include the leaderboard laps you've downloaded as
 references.
 
@@ -569,10 +573,10 @@ Outputs:
 
 | Setting            | Default                       | Where                                        |
 |--------------------|-------------------------------|----------------------------------------------|
-| UDP port           | `20777`                       | Settings → Telemetry · UDP (rebinds live)    |
+| UDP port           | `20777`                       | Settings → Connection (rebinds live)         |
 | UDP format         | `2026`                        | in-game telemetry settings                   |
 | UI event rate      | ~30 Hz, change-only           | emitter thread in `src-tauri/src/lib.rs`     |
-| OpenRouter model   | `anthropic/claude-3.5-haiku`  | Settings → AI Coach / `src/lib/coach/config.js` |
+| OpenRouter model   | `anthropic/claude-3.5-haiku`  | Settings → Coach and voice / `src/lib/coach/config.js` |
 
 ---
 

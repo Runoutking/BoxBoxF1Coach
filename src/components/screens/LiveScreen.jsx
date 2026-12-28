@@ -6,7 +6,7 @@
 // Focus" card. All data comes from the live telemetry snapshot + this driver's laps.
 
 import { useMemo, useState, useEffect, useRef, useCallback, memo } from "react";
-import { C, FONT, eyebrow } from "../../lib/ui/tokens.js";
+import { C, FONT, eyebrow, alpha } from "../../lib/ui/tokens.js";
 import { formatLapTime, toSpeed, speedUnitLabel, boostStateName, aeroModeName, conditionsLabel, MINI_SECTORS, MINI_PER_SECTOR } from "../../lib/format.js";
 import { computeDriverStats, isRankable, isDemoLap, visibleSessionLaps, lapRunKey, bestSectorsAt } from "../../lib/driverStats.js";
 import { tyreCondition, tyreLabel, tyreColor, tyreWearPct, tyreWearWheels } from "../../lib/tyres.js";
@@ -79,11 +79,11 @@ const RunHeader = memo(function RunHeader({ run }) {
       <span style={{ fontSize: 11, fontWeight: 800, letterSpacing: 1.4, textTransform: "uppercase", color: C.textBody2 }}>
         {m.sessionType || "Session"}
       </span>
-      <span style={{ color: C.textFaintest }}>·</span>
+      <span style={{ color: C.textDim }}>·</span>
       <span style={{ fontSize: 11, fontWeight: 600, color: C.textMid }}>{m.track || "Unknown track"}</span>
       {conditions && (
         <>
-          <span style={{ color: C.textFaintest }}>·</span>
+          <span style={{ color: C.textDim }}>·</span>
           <span style={{ fontSize: 10, color: C.textDim }}>{conditions}</span>
         </>
       )}
@@ -137,7 +137,7 @@ const LapRow = memo(function LapRow({ lap: l, best, sectorColor, onOpenSetup }) 
       {isDemoLap(l) && (
         <Hint text="Replayed by Demo Mode — never counts toward personal bests, records or stats" style={{ flex: "none", fontSize: 9, fontWeight: 800, letterSpacing: 0.8, color: C.yellow, textTransform: "uppercase", border: `1px solid ${C.yellow}`, borderRadius: 5, padding: "1px 5px" }}>Demo</Hint>
       )}
-      <span style={{ flex: "none", fontFamily: FONT.mono, fontSize: 17, fontWeight: 800, color: invalid ? C.textDim : isPB ? C.purple : "#fff", textDecoration: invalid ? "line-through" : "none" }}>{formatLapTime(l.lapTime, 3)}</span>
+      <span style={{ flex: "none", fontFamily: FONT.mono, fontSize: 17, fontWeight: 800, color: invalid ? C.textDim : isPB ? C.purple : C.text, textDecoration: invalid ? "line-through" : "none" }}>{formatLapTime(l.lapTime, 3)}</span>
       {/* Sector splits, tinted purple / green / orange vs the all-time and session bests. Muted on invalidated laps (they set no records). */}
       <div style={{ flex: "none", display: "flex", gap: 10, marginLeft: 2, opacity: invalid ? 0.5 : 1 }}>
         {[0, 1, 2].map((i) => {
@@ -158,7 +158,7 @@ const LapRow = memo(function LapRow({ lap: l, best, sectorColor, onOpenSetup }) 
       {tyre && (
         <Hint text={`${tyre}${l.tyre?.age ? ` · ${l.tyre.age} laps old` : ""}${wear != null ? ` · worst wheel ${wear.toFixed(1)}%` : ""}`}
           style={{ flex: "none", display: "inline-flex", alignItems: "center", gap: 5 }}>
-          <span style={{ width: 9, height: 9, borderRadius: "50%", flex: "none", background: tCol, boxShadow: `0 0 6px ${tCol}66` }} />
+          <span style={{ width: 9, height: 9, borderRadius: "50%", flex: "none", background: tCol, boxShadow: `0 0 6px ${alpha(tCol, 40)}` }} />
           <span style={{ fontSize: 10, fontWeight: 700, letterSpacing: 0.4, color: C.textMid }}>{tyre}</span>
           {wheels && (
             <span style={{ display: "grid", gridTemplateColumns: "auto auto", columnGap: 8, rowGap: 1, marginLeft: 1 }}>
@@ -209,7 +209,7 @@ const LapRow = memo(function LapRow({ lap: l, best, sectorColor, onOpenSetup }) 
           width: 44, marginLeft: -16, height: 44, padding: 0, border: "none", background: "transparent",
           cursor: l.setup ? "pointer" : "default" }}>
           <span style={{ display: "flex", alignItems: "center", justifyContent: "center", width: 28, height: 28,
-            borderRadius: 7, border: `1px solid ${C.line}`, background: C.surface, color: l.setup ? "#7ea6e6" : C.textFaintest,
+            borderRadius: 7, border: `1px solid ${C.line}`, background: C.surface, color: l.setup ? C.info : C.textFaintest,
             opacity: l.setup ? 1 : 0.5 }}>
             <WrenchIcon size={14} />
           </span>
@@ -495,7 +495,7 @@ export default function LiveScreen({
   const kpis = [
     { label: "Speed", short: "Speed", value: toSpeed(tel.speed, units), unit: uLabel, color: C.teal },
     { label: "Gear", short: "Gear", value: tel.gear ?? "—", unit: "", color: C.purple },
-    { label: "Throttle", short: "Thr", value: Math.round(tel.throttle ?? 0), unit: "%", color: "#fff" },
+    { label: "Throttle", short: "Thr", value: Math.round(tel.throttle ?? 0), unit: "%", color: C.ref },
     { label: "Brake", short: "Brake", value: Math.round(tel.brake ?? 0), unit: "%", color: C.red },
     { label: "ERS Batt", short: "Batt", value: Math.round(tel.ersBattery ?? 0), unit: "%", color: C.ersYellow },
   ];
@@ -512,7 +512,7 @@ export default function LiveScreen({
   const boostReady = (tel.overtakeAvailable ?? 0) === 1;
   const boostColor = boostActive ? C.green : boostReady ? C.teal : C.textFaint;
   const aeroAvail = (tel.activeAeroAvailable ?? 0) === 1;
-  const aeroColor = aeroAvail ? (tel.activeAeroMode ? C.blue : C.textMid) : C.textFaint;
+  const aeroColor = aeroAvail ? (tel.activeAeroMode ? C.ink : C.textMid) : C.textFaint;
   const energyBudget = `${Math.round(tel.ersDeploy ?? 0)} / ${Math.round(tel.ersHarvestLimit ?? 0)} kJ`;
 
   const focus = lastAdvice && !lastAdvice.info ? lastAdvice : null;
@@ -547,9 +547,9 @@ export default function LiveScreen({
       <input type="range" min={leadRange.min} max={leadRange.max} step={leadRange.step}
         value={leadSeconds} onChange={(e) => onLeadSeconds(+e.target.value)}
         title="How far ahead of the reference's mark every cue is spoken. 0 = the call starts on the mark."
-        style={{ flex: phone ? "1 1 0" : "1 1 140px", minWidth: phone ? 0 : 110, accentColor: C.blue, cursor: "pointer" }} />
+        style={{ flex: phone ? "1 1 0" : "1 1 140px", minWidth: phone ? 0 : 110, accentColor: C.mark, cursor: "pointer" }} />
       <span style={{ flex: "none", minWidth: phone ? 54 : 68, textAlign: "right", fontFamily: FONT.mono,
-        fontSize: phone ? 9 : 11, fontWeight: 700, color: leadSeconds > 0 ? C.textBody2 : C.blue }}>
+        fontSize: phone ? 9 : 11, fontWeight: 700, color: leadSeconds > 0 ? C.textBody2 : C.ink }}>
         {leadSeconds > 0 ? `${leadSeconds.toFixed(2)}s early` : "ON MARK"}
       </span>
     </div>
@@ -584,9 +584,9 @@ export default function LiveScreen({
             <div style={{ fontSize: 9, letterSpacing: 2, color: C.textDim, textTransform: "uppercase" }}>Lap {liveLapNumber ?? "—"}</div>
             <div style={{ fontFamily: FONT.mono, fontSize: 36, fontWeight: 800, lineHeight: 1, marginTop: 3 }}>{formatLapTime(tel.lapTime, 3)}</div>
           </div>
-          <div style={{ background: "#2a1f08", border: "1px solid #6b5410", borderRadius: 8, padding: "7px 13px" }}
+          <div style={{ background: C.yellowBg, border: `1px solid ${C.yellowLine}`, borderRadius: 8, padding: "7px 13px" }}
             title="Live: this lap against the reference at the same point on track. Last: the previous lap's total.">
-            <div style={{ fontSize: 9, letterSpacing: 1, color: "#9a8330", textTransform: "uppercase" }}>
+            <div style={{ fontSize: 9, letterSpacing: 1, color: C.yellow, textTransform: "uppercase" }}>
               {liveDelta != null ? "Live Δ vs Ref" : "vs Reference"}
             </div>
             {liveDelta != null ? (
@@ -623,7 +623,7 @@ export default function LiveScreen({
           (BoxBoxApp's liveCalls gate). Say so explicitly — a coach that just goes
           quiet mid-session reads as a broken app, not a deliberate decision. */}
       {refMismatch && (
-        <div style={{ flex: "none", background: "#2a1113", border: `1px solid ${C.red}`,
+        <div style={{ flex: "none", background: C.redBg, border: `1px solid ${C.red}`,
           borderRadius: 10, padding: "10px 14px", display: "flex", alignItems: "flex-start", gap: 11 }}>
           <span style={{ fontSize: 15, lineHeight: 1.2 }}>⚠️</span>
           <div style={{ minWidth: 0 }}>
@@ -680,9 +680,9 @@ export default function LiveScreen({
                     <div key={j}
                       title={col ? `${s.name}.${j + 1} · ${d.toFixed(3)}s` : active ? "On track" : ""}
                       style={{ flex: 1, height: phone ? 5 : 7, borderRadius: 2,
-                        background: col ? col + "cc" : active ? C.accent55 : "transparent",
+                        background: col ? alpha(col, 80) : active ? C.accent55 : "transparent",
                         border: `1px solid ${col || (active ? C.blue : C.borderStrong)}`,
-                        boxShadow: col ? `0 0 6px ${col}99` : active ? `0 0 6px ${C.accentGlow}` : "none",
+                        boxShadow: col ? `0 0 6px ${alpha(col, 60)}` : active ? `0 0 6px ${C.accentGlow}` : "none",
                         animation: active && !col ? "blink 1s infinite" : "none",
                         transition: "background .15s, border-color .15s, box-shadow .15s" }} />
                   );
@@ -756,11 +756,11 @@ export default function LiveScreen({
                   // row as narrow as its longest member can be squeezed, which
                   // ellipsised all seven.
                   ...(phone && { flex: "none", minWidth: 0 }),
-                  background: l.on ? C.inset : "transparent", border: `1px solid ${l.on ? l.color + "66" : C.line}`,
+                  background: l.on ? C.inset : "transparent", border: `1px solid ${l.on ? alpha(l.color, 40) : C.line}`,
                   cursor: l.onToggle ? "pointer" : "default", opacity: l.on ? 1 : 0.45, transition: "opacity .12s" }}>
                   <span style={{ width: phone ? 7 : 12, height: phone ? 7 : 12, borderRadius: phone ? 2 : 3, flex: "none",
                     background: l.on ? l.color : "transparent", border: `${phone ? 1 : 1.5}px solid ${l.color}`,
-                    boxShadow: l.on ? `0 0 7px ${l.color}88` : "none" }} />
+                    boxShadow: l.on ? `0 0 7px ${alpha(l.color, 53)}` : "none" }} />
                   <span style={{ fontSize: phone ? 8.5 : 11, fontWeight: 600, letterSpacing: phone ? 0 : .3,
                     color: l.on ? C.textBody2 : C.textDim,
                     ...(phone && { overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }) }}>{l.label}</span>
@@ -889,7 +889,7 @@ export default function LiveScreen({
                   ...sessionBtn,
                   ...(phone ? null : { flex: "1 1 100%" }),
                   border: `1px solid ${confirmReset ? C.red : C.line}`,
-                  background: confirmReset ? "#2a0d12" : C.surface,
+                  background: confirmReset ? C.redBg : C.surface,
                   color: confirmReset ? C.red : C.textDim,
                   cursor: sessionLaps.length === 0 ? "default" : "pointer",
                   opacity: sessionLaps.length === 0 ? 0.45 : 1,
@@ -901,21 +901,21 @@ export default function LiveScreen({
           </div>
 
           {/* AI next-lap focus */}
-          <div style={{ flex: "none", background: "linear-gradient(135deg,#161029,#11151d)", border: "1px solid #2c2150",
+          <div style={{ flex: "none", background: C.purpleBg, border: `1px solid ${C.purpleLine}`,
             borderRadius: 12, padding: "14px 16px" }}>
             <div style={{ display: "flex", alignItems: "center", gap: 8, marginBottom: 9 }}>
-              <span style={{ width: 22, height: 22, borderRadius: 6, background: "#b45bff22", border: `1px solid ${C.purple}`,
+              <span style={{ width: 22, height: 22, borderRadius: 6, background: alpha(C.purple, 13), border: `1px solid ${C.purple}`,
                 display: "flex", alignItems: "center", justifyContent: "center", fontSize: 12 }}>✦</span>
-              <span style={{ fontSize: 10, letterSpacing: 2, color: "#c39bff", textTransform: "uppercase", fontWeight: 700 }}>Next Lap Focus</span>
+              <span style={{ fontSize: 10, letterSpacing: 2, color: C.purpleHi, textTransform: "uppercase", fontWeight: 700 }}>Next Lap Focus</span>
               <button type="button"
                 onClick={onToggleFocusAudio} disabled={!onToggleFocusAudio} aria-pressed={!!focusAudioOn}
                 title={focusAudioOn ? "Audio hints on — read through your headset. Click to mute." : "Audio hints off. Click to read hints aloud."}
                 style={{ font: "inherit", color: "inherit",
                   marginLeft: "auto", display: "flex", alignItems: "center", gap: 6, padding: "5px 9px", borderRadius: 8,
-                  background: focusAudioOn ? "#b45bff1f" : C.inset, border: `1px solid ${focusAudioOn ? C.purple : C.line}`,
+                  background: focusAudioOn ? alpha(C.purple, 12) : C.inset, border: `1px solid ${focusAudioOn ? C.purple : C.line}`,
                   cursor: onToggleFocusAudio ? "pointer" : "default" }}>
                 <span style={{ fontSize: 12 }}>{focusAudioOn ? "🎧" : "🔇"}</span>
-                <span style={{ fontSize: 9, fontWeight: 700, letterSpacing: 1, color: focusAudioOn ? "#c39bff" : C.textDim }}>
+                <span style={{ fontSize: 9, fontWeight: 700, letterSpacing: 1, color: focusAudioOn ? C.purpleHi : C.textDim }}>
                   {focusAudioOn ? "AUDIO ON" : "AUDIO OFF"}
                 </span>
               </button>

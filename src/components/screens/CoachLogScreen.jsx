@@ -15,8 +15,9 @@
 // its own bucket, which is also the scope every other figure on this screen is
 // now computed over.
 
-import { C, FONT, eyebrow } from "../../lib/ui/tokens.js";
+import { C, FONT, alpha, dataInk } from "../../lib/ui/tokens.js";
 import { formatLapTime } from "../../lib/format.js";
+import { useViewport } from "../../hooks/useViewport.jsx";
 
 const card = { background: C.surface, border: `1px solid ${C.line}`, borderRadius: 12 };
 
@@ -36,6 +37,7 @@ export default function CoachLogScreen({
   // the traces and the cars, cued to that spot.
   onShowOnLap = null,
 }) {
+  const { phone } = useViewport();
   // buildTrends returns a prose block: a header line then "\n- " bullet items.
   // Split off the bullets for a compact recurring-patterns strip.
   const trendItems = typeof trends === "string" ? trends.split("\n- ").slice(1) : [];
@@ -60,7 +62,7 @@ export default function CoachLogScreen({
     : (sessionLabel || "Analysis");
 
   return (
-    <div style={{ flex: 1, minHeight: 0, background: C.bg, padding: "16px var(--screen-px) 22px",
+    <div style={{ flex: "1 0 auto", background: C.bg, padding: "16px var(--screen-px) 22px",
       display: "flex", flexDirection: "column", gap: 14, fontFamily: FONT.ui }}>
 
       {/* Top bar */}
@@ -105,14 +107,14 @@ export default function CoachLogScreen({
           {pinned && (
             <span title="Auto debriefs resume when you go back to the latest lap"
               style={{ fontSize: 9, letterSpacing: 1.5, textTransform: "uppercase", fontWeight: 700,
-                color: "#ffd54f", background: "#ffd54f1a", border: "1px solid #ffd54f55", borderRadius: 6, padding: "4px 8px" }}>
+                color: C.yellow, background: C.yellowBg, border: `1px solid ${C.yellowLine}`, borderRadius: 6, padding: "4px 8px" }}>
               Pinned lap
             </span>
           )}
           <div style={{ display: "flex", flexDirection: "column", gap: 4 }}>
             <label style={{ fontSize: 9, letterSpacing: 2, color: C.textDim, textTransform: "uppercase", fontWeight: 600 }}>Lap analysed</label>
             <select value={lapId} onChange={(e) => onSelectLap && onSelectLap(e.target.value)}
-              style={{ appearance: "none", background: C.inset, color: C.textBody, border: `1px solid ${pinned ? "#ffd54f" : C.line}`,
+              style={{ appearance: "none", background: C.inset, color: C.textBody, border: `1px solid ${pinned ? C.yellow : C.line}`,
                 borderRadius: 8, padding: "7px 26px 7px 11px", fontSize: 12, fontFamily: FONT.ui, minWidth: 200, cursor: "pointer" }}>
               <option value="live">Latest lap (follows)</option>
               {lapOptions.map((l) => <option key={l.id} value={l.id}>{labelFor(l)}</option>)}
@@ -121,8 +123,8 @@ export default function CoachLogScreen({
           {onAskCoach && (
             <button onClick={onAskCoach} disabled={asking}
               title="Run the AI debrief for the lap on screen"
-              style={{ alignSelf: "flex-end", background: asking ? C.inset : "#1a1030", color: asking ? C.textDim : "#c39bff",
-                border: `1px solid ${asking ? C.line : "#2c2150"}`, borderRadius: 8, padding: "8px 13px",
+              style={{ alignSelf: "flex-end", background: asking ? C.inset : C.purpleBg, color: asking ? C.textDim : C.purpleHi,
+                border: `1px solid ${asking ? C.line : C.purpleLine}`, borderRadius: 8, padding: "8px 13px",
                 fontSize: 11.5, fontWeight: 700, fontFamily: FONT.ui, cursor: asking ? "default" : "pointer" }}>
               {asking ? "Analysing…" : "✦ Ask the coach"}
             </button>
@@ -138,8 +140,8 @@ export default function CoachLogScreen({
           no usable telemetry), so the analysis below is of a different lap than the
           dropdown names. Never let that pass silently. */}
       {lapNotice && (
-        <div style={{ flex: "none", background: "#3a2400", border: "1px solid #ff910055", borderRadius: 9,
-          padding: "9px 13px", fontSize: 11.5, color: "#ffb74d", lineHeight: 1.5 }}>
+        <div style={{ flex: "none", background: C.orangeBg, border: `1px solid ${C.orangeLine}`, borderRadius: 9,
+          padding: "9px 13px", fontSize: 11.5, color: C.orange, lineHeight: 1.5 }}>
           {lapNotice}
         </div>
       )}
@@ -177,14 +179,17 @@ export default function CoachLogScreen({
           </div>
         </div>
       ) : (
-        <div style={{ flex: 1, minHeight: 0, display: "flex", flexDirection: "column", gap: 14 }}>
+        <div style={{ flex: "1 0 auto", display: "flex", flexDirection: "column", gap: 14 }}>
 
-          {/* Channel insight panels */}
-          <div style={{ flex: 1, minHeight: 0, display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(220px, 1fr))", gap: 14 }}>
+          {/* Channel insight panels. They fill whatever height the sections below
+              leave, but never shrink under their own content: on a window too short
+              for both, the screen scrolls. (At the default 1280×832 they used to be
+              squashed until no insight was visible.) */}
+          <div style={{ flex: "1 0 auto", display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(220px, 1fr))", gap: 14 }}>
             {coachLog.channels.map((ch) => (
               <div key={ch.name} style={{ minHeight: 0, ...card, borderTop: `3px solid ${ch.color}`, padding: "16px 15px", display: "flex", flexDirection: "column", gap: 13 }}>
                 <div style={{ display: "flex", alignItems: "center", gap: 10 }}>
-                  <span style={{ width: 34, height: 34, flex: "none", borderRadius: 9, background: ch.color + "1f", border: `1px solid ${ch.color}`, color: ch.color,
+                  <span style={{ width: 34, height: 34, flex: "none", borderRadius: 9, background: alpha(ch.color, 4), border: `1px solid ${ch.color}`, color: ch.color,
                     display: "flex", alignItems: "center", justifyContent: "center", fontFamily: FONT.mono, fontWeight: 800, fontSize: 14 }}>{ch.abbr}</span>
                   <div style={{ flex: 1, minWidth: 0 }}>
                     <div style={{ fontSize: 15, fontWeight: 800, letterSpacing: 1 }}>{ch.name}</div>
@@ -208,8 +213,10 @@ export default function CoachLogScreen({
                   </div>
                 </div>
 
-                {/* Insights */}
-                <div style={{ flex: 1, minHeight: 0, overflowY: "auto", display: "flex", flexDirection: "column", gap: 9, paddingRight: 4 }}>
+                {/* Insights. `contain: size` keeps a long list from setting the row's
+                    height — it scrolls in the space the card has. A phone stacks the
+                    cards and scrolls the screen, so there the list is just tall. */}
+                <div style={{ flex: "1 0 auto", ...(!phone && { flex: 1, contain: "size", minHeight: 150, overflowY: "auto" }), display: "flex", flexDirection: "column", gap: 9, paddingRight: 4 }}>
                   {ch.insights.length === 0 && (
                     <div style={{ fontSize: 11, color: C.textFaint, lineHeight: 1.5, padding: "4px 2px" }}>On the reference here — no change needed.</div>
                   )}
@@ -242,13 +249,13 @@ export default function CoachLogScreen({
           {paceRows.length > 0 && (
             <div style={{ flex: "none", ...card, padding: "13px 16px 15px", display: "flex", flexDirection: "column", gap: 11 }}>
               <div style={{ display: "flex", alignItems: "center", gap: 9, flexWrap: "wrap" }}>
-                <span style={{ width: 24, height: 24, flex: "none", borderRadius: 7, background: "#FFC40022", border: `1px solid ${C.yellow}`, display: "flex", alignItems: "center", justifyContent: "center", color: C.yellow, fontFamily: FONT.mono, fontWeight: 800, fontSize: 11 }}>⏱</span>
+                <span style={{ width: 24, height: 24, flex: "none", borderRadius: 7, background: C.yellowBg, border: `1px solid ${C.yellow}`, display: "flex", alignItems: "center", justifyContent: "center", color: C.yellow, fontFamily: FONT.mono, fontWeight: 800, fontSize: 11 }}>⏱</span>
                 <span style={{ fontSize: 11, letterSpacing: 2, color: C.textMuted, textTransform: "uppercase", fontWeight: 700 }}>Qualifying &amp; Race Pace</span>
                 <span style={{ fontSize: 10, color: C.textDim, letterSpacing: .5 }}>Each session type and race compound judged only against its own laps</span>
               </div>
               <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(230px, 1fr))", gap: 11 }}>
                 {paceRows.map((r) => {
-                  const accent = r.color || (r.group === "Race" ? C.textMuted : C.purple);
+                  const accent = r.color ? dataInk(r.color) : r.group === "Race" ? C.textMuted : C.purple;
                   return (
                     <div key={r.key} style={{ background: C.inset, border: `1px solid ${r.active ? accent : C.line}`, borderLeft: `3px solid ${accent}`, borderRadius: "0 8px 8px 0", padding: "11px 12px", display: "flex", flexDirection: "column", gap: 7 }}>
                       <div style={{ display: "flex", alignItems: "center", gap: 8, flexWrap: "wrap" }}>
@@ -291,10 +298,10 @@ export default function CoachLogScreen({
 
           {/* Coach debrief — the LLM's grounded read of the lap (when a model is on) */}
           {llmSummary && (
-            <div style={{ flex: "none", background: "linear-gradient(135deg,#161029,#11151d)", border: "1px solid #2c2150", borderRadius: 12, padding: "13px 17px", display: "flex", gap: 13 }}>
-              <span style={{ width: 26, height: 26, flex: "none", borderRadius: 7, background: "#b45bff22", border: `1px solid ${C.purple}`, display: "flex", alignItems: "center", justifyContent: "center", fontSize: 13 }}>✦</span>
+            <div style={{ flex: "none", background: C.purpleBg, border: `1px solid ${C.purpleLine}`, borderRadius: 12, padding: "13px 17px", display: "flex", gap: 13 }}>
+              <span style={{ width: 26, height: 26, flex: "none", borderRadius: 7, background: alpha(C.purple, 13), border: `1px solid ${C.purple}`, display: "flex", alignItems: "center", justifyContent: "center", fontSize: 13 }}>✦</span>
               <div style={{ minWidth: 0 }}>
-                <div style={{ fontSize: 9, letterSpacing: 2, color: "#c39bff", textTransform: "uppercase", fontWeight: 700, marginBottom: 4 }}>Coach · Debrief</div>
+                <div style={{ fontSize: 9, letterSpacing: 2, color: C.purpleHi, textTransform: "uppercase", fontWeight: 700, marginBottom: 4 }}>Coach · Debrief</div>
                 <div style={{ fontSize: 12.5, lineHeight: 1.55, color: C.textBody }}>{llmSummary}</div>
               </div>
             </div>
@@ -304,13 +311,13 @@ export default function CoachLogScreen({
           {trendItems.length > 0 && (
             <div style={{ flex: "none", ...card, padding: "13px 16px 15px", display: "flex", flexDirection: "column", gap: 10 }}>
               <div style={{ display: "flex", alignItems: "center", gap: 9, flexWrap: "wrap" }}>
-                <span style={{ width: 24, height: 24, flex: "none", borderRadius: 7, background: "#34c8ff22", border: `1px solid #34c8ff`, display: "flex", alignItems: "center", justifyContent: "center", color: "#34c8ff", fontSize: 12 }}>↻</span>
+                <span style={{ width: 24, height: 24, flex: "none", borderRadius: 7, background: alpha(C.cyan, 13), border: `1px solid ${C.cyan}`, display: "flex", alignItems: "center", justifyContent: "center", color: C.cyan, fontSize: 12 }}>↻</span>
                 <span style={{ fontSize: 11, letterSpacing: 2, color: C.textMuted, textTransform: "uppercase", fontWeight: 700 }}>Recurring Across Your Laps</span>
                 <span style={{ fontSize: 10, color: C.textDim, letterSpacing: .5 }}>Patterns on most laps · not just this one</span>
               </div>
               <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(240px, 1fr))", gap: 9 }}>
                 {trendItems.map((t, i) => (
-                  <div key={i} style={{ background: C.inset, border: `1px solid ${C.line}`, borderLeft: "3px solid #34c8ff", borderRadius: "0 8px 8px 0", padding: "9px 11px", fontSize: 11, lineHeight: 1.5, color: C.textBody }}>{t}</div>
+                  <div key={i} style={{ background: C.inset, border: `1px solid ${C.line}`, borderLeft: `3px solid ${C.cyan}`, borderRadius: "0 8px 8px 0", padding: "9px 11px", fontSize: 11, lineHeight: 1.5, color: C.textBody }}>{t}</div>
                 ))}
               </div>
             </div>
@@ -357,10 +364,10 @@ export default function CoachLogScreen({
 
           {/* Next-lap focus strip */}
           <div style={{ flex: "none", display: "flex", gap: 14, flexWrap: "wrap" }}>
-            <div style={{ flex: "1 1 360px", minWidth: "min(280px, var(--col-min))", background: "linear-gradient(135deg,#161029,#11151d)", border: "1px solid #2c2150", borderRadius: 12, padding: "14px 18px", display: "flex", alignItems: "center", gap: 14 }}>
-              <span style={{ width: 26, height: 26, flex: "none", borderRadius: 7, background: "#b45bff22", border: `1px solid ${C.purple}`, display: "flex", alignItems: "center", justifyContent: "center", fontSize: 13 }}>✦</span>
+            <div style={{ flex: "1 1 360px", minWidth: "min(280px, var(--col-min))", background: C.purpleBg, border: `1px solid ${C.purpleLine}`, borderRadius: 12, padding: "14px 18px", display: "flex", alignItems: "center", gap: 14 }}>
+              <span style={{ width: 26, height: 26, flex: "none", borderRadius: 7, background: alpha(C.purple, 13), border: `1px solid ${C.purple}`, display: "flex", alignItems: "center", justifyContent: "center", fontSize: 13 }}>✦</span>
               <div style={{ minWidth: 0 }}>
-                <div style={{ fontSize: 9, letterSpacing: 2, color: "#c39bff", textTransform: "uppercase", fontWeight: 700, marginBottom: 4 }}>Coach · Next-Lap Focus</div>
+                <div style={{ fontSize: 9, letterSpacing: 2, color: C.purpleHi, textTransform: "uppercase", fontWeight: 700, marginBottom: 4 }}>Coach · Next-Lap Focus</div>
                 <div style={{ fontSize: 13, lineHeight: 1.5, color: C.textBody }}>{llmFocus || coachLog.nextLapFocus}</div>
               </div>
             </div>

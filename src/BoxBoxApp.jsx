@@ -1,8 +1,8 @@
 import { useState, useEffect, useRef, useCallback, useMemo, lazy, Suspense } from "react";
 import Shell from "./components/Shell.jsx";
 import ErrorBoundary, { CrashPanel } from "./components/ErrorBoundary.jsx";
-import { LIVERY_COLORS } from "./lib/ui/tokens.js";
-import { applySkin, isSkin, DEFAULT_SKIN } from "./lib/ui/skins.js";
+import { C, LIVERY_COLORS } from "./lib/ui/tokens.js";
+import { applyTheme, savedTheme, onSystemMode, isSkin, isMode, SKIN_KEY, MODE_KEY } from "./lib/ui/skins.js";
 import { exportLapToFile, exportSessionToFile, parseSessionLaps, saveBlob, readPickedText } from "./lib/lapExport.js";
 import * as lapStore from "./lib/lapStore.js";
 import { exportProfile as exportProfileFile, importProfile as importProfileData } from "./lib/profileBackup.js";
@@ -27,6 +27,7 @@ import { collectAllowedNumbers, enforceGrounding } from "./lib/coach/guardrails.
 import { createProvider } from "./lib/coach/provider.js";
 import { PARAMS, ERS_MODES, DEFAULT_OPENROUTER_MODEL } from "./lib/coach/config.js";
 import { formatLapTime, sessionTypeName, speakable, clamp, MINI_SECTORS, MINI_PER_SECTOR } from "./lib/format.js";
+import { labelSide, labelAt, outlineCentre } from "./lib/labelSide.js";
 import { isRankable, isDemoLap, visibleSessionLaps, lapRunKey } from "./lib/driverStats.js";
 import { sanitizeTraceSamples } from "./lib/traceSamples.js";
 import { fetchTrace, submitLap } from "./lib/leaderboard/api.js";
@@ -48,6 +49,7 @@ import {
 } from "./lib/telemetryStore.js";
 import { useFfbEngine, pushBrakeMarks } from "./hooks/useFfbEngine.js";
 import { invoke } from "@tauri-apps/api/core";
+import { getCurrentWindow } from "@tauri-apps/api/window";
 
 // Guard the `invoke` calls so `npm run dev` in a browser doesn't throw.
 const coreInvoke = (cmd, args) => { if (inTauri) invoke(cmd, args).catch(() => {}); };
@@ -1243,14 +1245,15 @@ function TrackMap({ telemetry, zones, recordedPath, filters, corners=[], W=280, 
   // only when the geometry rebuilds (not per telemetry tick).
   const cornerMarks = useMemo(() => {
     if (!geo || !recordedPath?.length || !corners?.length) return [];
+    const flat = recordedPath.map((p) => { const [x, y] = geo.proj(p.x, p.z); return { x, y }; });
+    const centre = outlineCentre(flat);
     return corners.map((c) => {
-      let best = recordedPath[0], bestD = Infinity;
-      for (const p of recordedPath) {
+      let best = 0, bestD = Infinity;
+      recordedPath.forEach((p, i) => {
         const d = Math.abs((p.pct ?? 0) - c.f);
-        if (d < bestD) { bestD = d; best = p; }
-      }
-      const [x, y] = geo.proj(best.x, best.z);
-      return { x, y, label: cornerLabel(c) };
+        if (d < bestD) { bestD = d; best = i; }
+      });
+      return { ...flat[best], label: cornerLabel(c), side: labelSide(flat, best, centre) };
     });
   }, [geo, recordedPath?.length, corners]); // eslint-disable-line react-hooks/exhaustive-deps
 
@@ -1268,6 +1271,7 @@ function TrackMap({ telemetry, zones, recordedPath, filters, corners=[], W=280, 
     if (!geo) return null;
     return (
       <>
+        <path d={geo.outline} fill="none" stroke="var(--map-edge, #3a445c)" strokeWidth={13} strokeLinejoin="round" strokeLinecap="round" />
         <path d={geo.outline} fill="none" stroke="#111" strokeWidth={10} strokeLinejoin="round" strokeLinecap="round" />
         {geo.segs.map((s, i) => (
           s.color ? (
@@ -1277,8 +1281,9 @@ function TrackMap({ telemetry, zones, recordedPath, filters, corners=[], W=280, 
         ))}
         {cornerMarks.map((m, i) => (
           <g key={i} pointerEvents="none">
-            <circle cx={m.x} cy={m.y} r={4} fill="#0b0e14" stroke="#5b6b8c" strokeWidth={1.5} />
-            <text x={m.x + 7} y={m.y + 3} fill="#aeb8cc" fontSize={11} fontWeight={700}
+            <circle cx={m.x} cy={m.y} r={4} fill={C.surface} stroke="var(--map-dot, #5b6b8c)" strokeWidth={1.5} />
+            <text {...labelAt(m.x, m.y, m.side, 13, 20)} fill={C.textMid} fontSize={20} fontWeight={700}
+              stroke={C.surface} strokeWidth={5} strokeLinejoin="round" paintOrder="stroke"
               style={{ fontFamily: "inherit" }}>{m.label}</text>
           </g>
         ))}
@@ -1307,12 +1312,12 @@ function TrackMap({ telemetry, zones, recordedPath, filters, corners=[], W=280, 
   return (
     <svg width={fill?"100%":W} height={fill?"100%":H} viewBox={`0 0 ${W} ${H}`} preserveAspectRatio="xMidYMid meet" style={{ display: "block", ...(fill?{width:"100%",height:"100%"}:null) }}>
       <text x={W/2} y={H/2 - 10} textAnchor="middle" dominantBaseline="middle"
-        fill="#2a2a2a" fontSize={16} letterSpacing={3}
+        fill={C.textFaint} fontSize={16} letterSpacing={3}
         style={{ textTransform: "uppercase", fontFamily: "inherit", fontWeight: 700 }}>
         Track Map
       </text>
       <text x={W/2} y={H/2 + 14} textAnchor="middle" dominantBaseline="middle"
-        fill="#222831" fontSize={11} letterSpacing={1}
+        fill={C.textFaint} fontSize={11} letterSpacing={1}
         style={{ fontFamily: "inherit", fontWeight: 600 }}>
         Drive a lap to map this circuit
       </text>
@@ -1495,17 +1500,22 @@ export default function BoxBoxApp({ onOpenCalibrator }) {
   }, [voicePrefs]);
 
   // Active team skin — recolours the whole app by swapping CSS custom properties
-  // on <html> (see lib/ui/skins.js). "default" is the original dark navy palette.
-  // The global key is the seed default; the choice is also remembered per driver
+  // on <html> (see lib/ui/skins.js) — plus the mode: dark, light, or "auto" to
+  // follow the operating system. "default" is the original navy palette.
+  // The global key is the seed default; both choices are also remembered per driver
   // (in .prefs) alongside units/voicePrefs below.
-  const [activeSkin, setActiveSkin] = useState(() => {
-    const s = localStorage.getItem("f1coach.skin");
-    return isSkin(s) ? s : DEFAULT_SKIN;
-  });
+  const [activeSkin, setActiveSkin] = useState(() => savedTheme().skin);
+  const [mode, setMode] = useState(() => savedTheme().mode);
   useEffect(() => {
-    localStorage.setItem("f1coach.skin", activeSkin);
-    applySkin(activeSkin);
-  }, [activeSkin]);
+    localStorage.setItem(SKIN_KEY, activeSkin);
+    localStorage.setItem(MODE_KEY, mode);
+    applyTheme(activeSkin, mode);
+    if (inTauri && !isAndroid) {
+      // The window's own title bar; null hands it back to Windows.
+      getCurrentWindow().setTheme(mode === "auto" ? null : mode).catch(() => {});
+    }
+    return mode === "auto" ? onSystemMode(() => applyTheme(activeSkin, mode)) : undefined;
+  }, [activeSkin, mode]);
 
   // Driver profiles — more than one person can use the app and keep their laps
   // (and therefore their dashboard stats) separate. Simple name-based profiles: a
@@ -1557,7 +1567,7 @@ export default function BoxBoxApp({ onOpenCalibrator }) {
   }, [driverKey]); // eslint-disable-line react-hooks/exhaustive-deps
 
   // Per-driver settings: each profile remembers its own speed units, voice + team
-  // skin. The live `units`/`voicePrefs`/`activeSkin` state is hydrated from the
+  // skin + mode. The live `units`/`voicePrefs`/`activeSkin`/`mode` state is hydrated from the
   // active driver on switch and written back on edit. The global f1coach.* keys
   // remain the seed default a brand-new (or migrated, prefs-less) profile inherits.
   const lastPrefsDriver = useRef(activeDriver);
@@ -1570,6 +1580,7 @@ export default function BoxBoxApp({ onOpenCalibrator }) {
       if (p.tempUnits != null) setTempUnits(p.tempUnits);
       if (p.voicePrefs != null) setVoicePrefs(p.voicePrefs);
       if (isSkin(p.skin)) setActiveSkin(p.skin);
+      if (isMode(p.mode)) setMode(p.mode);
     } else {
       // A fresh (or migrated, prefs-less) profile must inherit the global seed
       // defaults — NOT the previous driver's live values.
@@ -1577,8 +1588,9 @@ export default function BoxBoxApp({ onOpenCalibrator }) {
       setTempUnits(localStorage.getItem("f1coach.tempUnits") || "°C");
       try { setVoicePrefs(JSON.parse(localStorage.getItem("f1coach.voicePrefs") || "{}")); }
       catch { setVoicePrefs({}); }
-      const s = localStorage.getItem("f1coach.skin");
-      setActiveSkin(isSkin(s) ? s : DEFAULT_SKIN);
+      const seed = savedTheme();
+      setActiveSkin(seed.skin);
+      setMode(seed.mode);
     }
   }, [activeDriver]);
   // Persist live units/voicePrefs/skin back onto the active driver — but skip the
@@ -1589,12 +1601,12 @@ export default function BoxBoxApp({ onOpenCalibrator }) {
       const idx = prev.findIndex(d => d.name === activeDriver);
       if (idx < 0) return prev;
       const cur = prev[idx], pp = cur.prefs;
-      if (pp && pp.units === units && pp.tempUnits === tempUnits && pp.skin === activeSkin && JSON.stringify(pp.voicePrefs || {}) === JSON.stringify(voicePrefs || {})) return prev;
+      if (pp && pp.units === units && pp.tempUnits === tempUnits && pp.skin === activeSkin && pp.mode === mode && JSON.stringify(pp.voicePrefs || {}) === JSON.stringify(voicePrefs || {})) return prev;
       const next = prev.slice();
-      next[idx] = { ...cur, prefs: { units, tempUnits, voicePrefs, skin: activeSkin } };
+      next[idx] = { ...cur, prefs: { units, tempUnits, voicePrefs, skin: activeSkin, mode } };
       return next;
     });
-  }, [units, tempUnits, voicePrefs, activeSkin, activeDriver]);
+  }, [units, tempUnits, voicePrefs, activeSkin, mode, activeDriver]);
 
   // Sign a new driver from the Settings roster form (name + optional number/team/livery/photo).
   const signDriver = useCallback(({ name, number, team, color, avatar } = {}) => {
@@ -2655,6 +2667,11 @@ export default function BoxBoxApp({ onOpenCalibrator }) {
     color: activeDriverObj?.color || "#3671C6", setup: lap?.setup || null,
   }), [trackName, activeDriverObj?.color]);
 
+  // "Manage drivers" opens Settings at its Drivers section.
+  const [settingsSection, setSettingsSection] = useState(null);
+  const clearSettingsSection = useCallback(() => setSettingsSection(null), []);
+  const openDriverSettings = () => { setSettingsSection("drivers"); setTab("setup"); };
+
   // The track-map legend chips, memoised on the one thing they depend on: which
   // cues are toggled on.
   const legendChips = useMemo(
@@ -2666,11 +2683,12 @@ export default function BoxBoxApp({ onOpenCalibrator }) {
   return (
     <Shell
       tab={tab} onTab={setTab} onSettings={()=>setTab("setup")}
-      wsConnected={wsConnected}
-      llmConnected={!isAndroid && llmOnline}
-      ffbConnected={!isAndroid && ffb.connected}
-      activeDriver={activeDriver} driverColor={activeDriverObj?.color || "#3671C6"} driverCount={drivers.length}
-      onDriverChip={()=>setSwitchDriverOpen(true)}
+      wsConnected={wsConnected} demoMode={fakeMode}
+      ai={isAndroid ? null : !openRouterKey ? "nokey" : llmHealth}
+      ffb={isAndroid ? null : { connected: ffb.connected, enabled: ffb.enabled, open: !!ffb.status.deviceOpen }}
+      drivers={drivers} avatars={avatars} activeDriver={activeDriver}
+      onDriverChip={()=>setSwitchDriverOpen(true)} onPickDriver={setActiveDriver}
+      onManageDrivers={openDriverSettings}
     >
       {/* One Suspense for the tab screens, since only ever one of them is
           mounted. The overlays below get their own (see there).
@@ -2781,6 +2799,7 @@ export default function BoxBoxApp({ onOpenCalibrator }) {
           units={units} setUnits={setUnits}
           tempUnits={tempUnits} setTempUnits={setTempUnits}
           activeSkin={activeSkin} setActiveSkin={setActiveSkin}
+          mode={mode} setMode={setMode}
           voicePrefs={voicePrefs} setVoicePrefs={setVoicePrefs} kokoro={kokoro} nativeTts={nativeTts} onTestVoice={preview}
           drivers={drivers} activeDriver={activeDriver} onSignDriver={signDriver}
           avatars={avatars} onDeleteDriver={deleteDriver} onEditDriver={editDriver}
@@ -2788,6 +2807,7 @@ export default function BoxBoxApp({ onOpenCalibrator }) {
           onOpenCalibrator={onOpenCalibrator}
           leaderboardEnabled={leaderboardEnabled} setLeaderboardEnabled={setLeaderboardEnabled}
           driverProfile={activeDriverObj}
+          section={settingsSection} onSectionShown={clearSettingsSection}
         />
       )}
 
@@ -2878,7 +2898,7 @@ export default function BoxBoxApp({ onOpenCalibrator }) {
           drivers={drivers} activeDriver={activeDriver} activeLaps={storedLaps} avatars={avatars}
           onPick={setActiveDriver}
           onClose={()=>setSwitchDriverOpen(false)}
-          onSignUp={()=>setTab("setup")}
+          onSignUp={openDriverSettings}
         />
       )}
       {carSetup && <CarSetupModal pb={carSetup} onClose={()=>setCarSetup(null)} />}

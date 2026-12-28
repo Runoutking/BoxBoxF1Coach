@@ -6,7 +6,7 @@
 // two-column main.
 
 import { useMemo, useState } from "react";
-import { C, FONT, eyebrow } from "../../lib/ui/tokens.js";
+import { C, FONT, eyebrow, alpha, onColor } from "../../lib/ui/tokens.js";
 import { formatLapTime } from "../../lib/format.js";
 import { computeDriverStats } from "../../lib/driverStats.js";
 import LeaderboardCard from "../LeaderboardCard.jsx";
@@ -51,10 +51,10 @@ const UpdateBanner = ({ update }) => {
   if (!update || dismissed) return null;
   return (
     <div style={{ display: "flex", alignItems: "center", gap: 12, marginBottom: 16,
-      background: "linear-gradient(135deg,#0f2418,#0d1a14)", border: "1px solid #1f5a3a",
+      background: C.greenBg, border: `1px solid ${C.greenLine}`,
       borderRadius: 12, padding: "12px 14px", fontFamily: FONT.ui }}>
       <span style={{ display: "flex", alignItems: "center", justifyContent: "center", width: 34, height: 34,
-        flex: "none", borderRadius: 9, background: "rgba(46,213,115,0.14)", border: "1px solid #1f5a3a" }}>
+        flex: "none", borderRadius: 9, background: alpha(C.green, 14), border: `1px solid ${C.greenLine}` }}>
         <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke={C.green} strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
           <path d="M12 3v12" /><path d="m7 10 5 5 5-5" /><path d="M5 21h14" />
         </svg>
@@ -66,7 +66,7 @@ const UpdateBanner = ({ update }) => {
         </div>
       </div>
       <a href={update.url} target="_blank" rel="noreferrer" onClick={openExternal(update.url)} style={{
-        flex: "none", textDecoration: "none", background: C.green, color: "#06120a", fontFamily: FONT.ui,
+        flex: "none", textDecoration: "none", background: C.green, color: C.onData, fontFamily: FONT.ui,
         fontSize: 12, fontWeight: 800, letterSpacing: 0.5, borderRadius: 8, padding: "9px 14px" }}>
         Get update →
       </a>
@@ -116,7 +116,7 @@ const WrenchBtn = ({ onClick, has }) => (
     ...hitPad("left", 18),
     cursor: has ? "pointer" : "default", opacity: has ? 1 : 0.5 }}>
     <span style={chrome({ border: `1px solid ${C.line}`, background: C.surface,
-      color: has ? "#7ea6e6" : C.textFaintest })}>
+      color: has ? C.info : C.textFaintest })}>
       <WrenchIcon size={13} />
     </span>
   </button>
@@ -130,7 +130,7 @@ const TrashBtn = ({ onClick }) => (
     flex: "none", display: "flex", alignItems: "center", height: 26,
     ...hitPad("right", 11),
     cursor: "pointer" }}>
-    <span style={chrome({ border: "1px solid #4a2130", background: "rgba(255,71,87,0.08)", color: "#ff6b7d" })}>
+    <span style={chrome({ border: `1px solid ${C.redLine}`, background: C.redBg, color: C.redHi })}>
       <TrashIcon size={13} />
     </span>
   </button>
@@ -170,10 +170,13 @@ export default function DashboardScreen({ driver, avatar, update, laps = [], dri
   // --accent-* ramp rather than a `${hex}33` suffix (a var() string can't take one).
   const skinned = !!activeSkin && activeSkin !== "default";
   const heroAccent = skinned ? C.accent : color;
+  // The same accent as TEXT: a livery colour is a fill, and a dark one on a dark
+  // card can't be read. A driver's own colour is pulled toward the text colour.
+  const heroInk    = skinned ? C.ink : `color-mix(in srgb, ${color} 55%, ${C.text})`;
   const tileBg     = skinned ? `linear-gradient(160deg, ${C.accent33}, ${C.accent0d})` : `linear-gradient(160deg, ${color}33, ${color}0d)`;
   const tileBorder = skinned ? C.accent55 : `${color}55`;
   const badgeBg    = skinned ? `var(--badge-bg, ${C.accent})` : color;
-  const badgeFg    = skinned ? "var(--badge-fg, #06080d)" : "#06080d";
+  const badgeFg    = skinned ? "var(--badge-fg, #06080d)" : onColor(color);
   const teamSwatch = skinned ? `var(--team-swatch, ${C.accent})` : color;
   const numItalic  = "var(--num-italic, normal)";
 
@@ -212,7 +215,7 @@ export default function DashboardScreen({ driver, avatar, update, laps = [], dri
           <div style={{ position: "relative",
             backgroundColor: C.surface,
             backgroundImage: `var(--tex-hero, none), linear-gradient(135deg, ${C.surface}, ${C.inset})`,
-            border: `1px solid var(--hero-border, #1c2230)`, borderRadius: "var(--r-lg, 16px)", padding: 20, overflow: "hidden" }}>
+            border: `1px solid var(--hero-border, ${C.line})`, borderRadius: "var(--r-lg, 16px)", padding: 20, overflow: "hidden" }}>
             <div style={{ position: "absolute", top: 0, left: 0, right: 0, height: 4, background: heroAccent }} />
             <div style={{ position: "absolute", top: -30, right: -30, width: 220, height: 220, borderRadius: "50%",
               background: heroAccent, opacity: .10, filter: "blur(8px)" }} />
@@ -237,7 +240,7 @@ export default function DashboardScreen({ driver, avatar, update, laps = [], dri
                   border: `1px solid ${tileBorder}`, display: "flex", alignItems: "center", justifyContent: "center" }}>
                   {avatar
                     ? <img src={avatar} alt={name} style={{ width: "100%", height: "100%", objectFit: "cover" }} />
-                    : <span style={{ fontFamily: FONT.cond, fontWeight: 700, fontSize: phone ? 34 : 46, color: heroAccent, letterSpacing: 1, fontStyle: numItalic }}>
+                    : <span style={{ fontFamily: FONT.cond, fontWeight: 700, fontSize: phone ? 34 : 46, color: heroInk, letterSpacing: 1, fontStyle: numItalic }}>
                         {name.slice(0, 2).toUpperCase()}
                       </span>}
                 </div>
@@ -268,8 +271,8 @@ export default function DashboardScreen({ driver, avatar, update, laps = [], dri
                 action next to a bordered secondary one. */}
             <div style={{ display: "flex", gap: 8, marginTop: tight ? 14 : 18, alignItems: "stretch" }}>
               <button onClick={onEnterCockpit} style={{ flex: 1, minWidth: 0,
-                background: `var(--cta-bg, ${C.accent})`, color: `var(--cta-fg, ${C.onAccent})`,
-                border: "var(--cta-border, none)", borderRadius: "var(--r-sm, 10px)",
+                background: C.cta, color: C.onCta,
+                border: `1px solid ${C.rim}`, borderRadius: "var(--r-sm, 10px)",
                 padding: tight ? "13px 8px" : 14, fontFamily: FONT.ui,
                 fontSize: tight ? 11.5 : 13, fontWeight: 800,
                 letterSpacing: tight ? 0.6 : 2, whiteSpace: "nowrap",
@@ -280,7 +283,7 @@ export default function DashboardScreen({ driver, avatar, update, laps = [], dri
                   background: C.surface, border: `1px solid ${C.accent55}`, borderRadius: "var(--r-sm, 10px)",
                   padding: "0 10px", color: C.textHi, fontFamily: FONT.ui, fontSize: 11.5, fontWeight: 800,
                   letterSpacing: 0.3, whiteSpace: "nowrap", cursor: "pointer" }}>
-                  <span style={{ display: "flex", color: C.accent, flex: "none" }}>{switchIcon(17)}</span>
+                  <span style={{ display: "flex", color: C.ink, flex: "none" }}>{switchIcon(17)}</span>
                   Switch Driver
                 </button>
               )}
@@ -297,7 +300,7 @@ export default function DashboardScreen({ driver, avatar, update, laps = [], dri
             background: C.surface, border: `1px solid ${C.line}`, borderRadius: 14, padding: "13px 15px", cursor: "pointer",
             fontFamily: FONT.ui, textAlign: "left" }}>
             <span style={{ display: "flex", alignItems: "center", justifyContent: "center", width: 40, height: 40, flex: "none",
-              borderRadius: 10, background: C.elevated, border: `1px solid ${C.accent55}`, color: C.accent }}>
+              borderRadius: 10, background: C.elevated, border: `1px solid ${C.accent55}`, color: C.ink }}>
               {switchIcon(19)}
             </span>
             <div style={{ flex: 1, minWidth: 0 }}>
@@ -333,10 +336,10 @@ export default function DashboardScreen({ driver, avatar, update, laps = [], dri
           {!tight && (
           <a href={KOFI_URL} target="_blank" rel="noreferrer" onClick={openExternal(KOFI_URL)} style={{ marginTop: "auto",
             display: "flex", alignItems: "center", justifyContent: "center", gap: 9, textDecoration: "none",
-            background: "#1a1024", border: "1px solid #3a2550", borderRadius: 14, padding: "13px 15px",
+            background: C.purpleBg, border: `1px solid ${C.purpleLine}`, borderRadius: 14, padding: "13px 15px",
             cursor: "pointer", fontFamily: FONT.ui }}>
             <span style={{ fontSize: 16 }}>☕</span>
-            <span style={{ fontSize: 13, fontWeight: 800, letterSpacing: .3, color: "#e6b4ff" }}>
+            <span style={{ fontSize: 13, fontWeight: 800, letterSpacing: .3, color: C.purpleHi }}>
               Donate — support continued development
             </span>
           </a>
@@ -363,9 +366,9 @@ export default function DashboardScreen({ driver, avatar, update, laps = [], dri
                   <div style={eyebrow}>Career Totals</div>
                   <div style={{ flex: 1, display: "flex", alignItems: "center", gap: 6, marginTop: 6 }}>
                     {[
-                      { label: "Laps", value: stats.totals.laps, color: "var(--stat-1, #34c8ff)" },
-                      { label: "Sessions", value: stats.totals.sessions, color: "var(--stat-2, #b45bff)" },
-                      { label: "Tracks", value: stats.perTrackBest.length, color: "var(--stat-3, #2ED573)" },
+                      { label: "Laps", value: stats.totals.laps, color: `var(--stat-1, ${C.cyan})` },
+                      { label: "Sessions", value: stats.totals.sessions, color: `var(--stat-2, ${C.purple})` },
+                      { label: "Tracks", value: stats.perTrackBest.length, color: `var(--stat-3, ${C.green})` },
                     ].map((t) => (
                       <div key={t.label} style={{ flex: 1, textAlign: "center" }}>
                         <div style={{ fontFamily: FONT.mono, fontSize: 40, fontWeight: 800, lineHeight: 1, color: t.color, fontStyle: numItalic }}>{t.value}</div>
@@ -400,11 +403,11 @@ export default function DashboardScreen({ driver, avatar, update, laps = [], dri
                       );
                       const subtitle = (
                         <span style={{ fontSize: 12, color: C.textMid, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap", minWidth: 0, flex: "1 1 auto" }}>
-                          {lap.meta?.track || "—"}{lap.meta?.sessionType ? <span style={{ color: C.textFaint }}> · {lap.meta.sessionType}</span> : null}{tyreLabel(lap.tyre) ? <span style={{ color: tyreCondition(lap.tyre) === "wet" ? "#7fb4e8" : C.textFaint }}> · {tyreLabel(lap.tyre)}</span> : null}
+                          {lap.meta?.track || "—"}{lap.meta?.sessionType ? <span style={{ color: C.textFaint }}> · {lap.meta.sessionType}</span> : null}{tyreLabel(lap.tyre) ? <span style={{ color: tyreCondition(lap.tyre) === "wet" ? C.info : C.textFaint }}> · {tyreLabel(lap.tyre)}</span> : null}
                         </span>
                       );
                       const time = (
-                        <span style={{ fontFamily: FONT.mono, fontSize: 15, fontWeight: 800, color: "#fff", flex: "none" }}>{fmt(lap.lapTime)}</span>
+                        <span style={{ fontFamily: FONT.mono, fontSize: 15, fontWeight: 800, color: C.text, flex: "none" }}>{fmt(lap.lapTime)}</span>
                       );
                       const delta = (
                         <span style={{ fontFamily: FONT.mono, fontSize: 12, fontWeight: 700, textAlign: "right", color: gapCol(gap), flex: "none" }}>{gapText(gap)}</span>
@@ -432,7 +435,7 @@ export default function DashboardScreen({ driver, avatar, update, laps = [], dri
                         // the date) onto its own line keeps every reading rather
                         // than dropping one. It costs 17px a row.
                         display: "flex", flexDirection: "column", gap: 3,
-                        background: C.inset, border: `1px solid ${gap != null && gap <= 1e-6 ? "var(--pb-border, #2c2150)" : C.line}`,
+                        background: C.inset, border: `1px solid ${gap != null && gap <= 1e-6 ? "var(--pb-border, #3d2e6b)" : C.line}`,
                         borderRadius: 8, padding: "9px 13px", cursor: "pointer", fontFamily: FONT.ui, textAlign: "left", width: "100%" }}>
                         <div style={{ display: "flex", alignItems: "baseline", gap: 8, width: "100%", minWidth: 0 }}>
                           {lapNo}
@@ -456,9 +459,9 @@ export default function DashboardScreen({ driver, avatar, update, laps = [], dri
                   <div style={{ ...eyebrow, marginBottom: 12 }}>Personal Bests by Category</div>
                   <div style={{ flex: 1, minHeight: 0, display: "flex", flexDirection: "column", gap: 14 }}>
                     {stats.perCategoryBest.map(({ type, tracks }) => {
-                      const accent = type === "Qualifying" ? "var(--cat-2, #b45bff)"
-                        : type === "Race" ? "var(--cat-3, #2ED573)"
-                        : "var(--cat-1, #34c8ff)";
+                      const accent = type === "Qualifying" ? `var(--cat-2, ${C.purple})`
+                        : type === "Race" ? `var(--cat-3, ${C.green})`
+                        : `var(--cat-1, ${C.cyan})`;
                       return (
                         // Each category takes an equal share of the card's height
                         // on desktop, where the card has a fixed height to divide

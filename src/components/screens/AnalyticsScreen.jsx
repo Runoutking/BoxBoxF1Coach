@@ -67,7 +67,7 @@ const WrenchBtn = ({ onClick, has }) => (
     <span style={{
       display: "flex", alignItems: "center", justifyContent: "center",
       width: 28, height: 28, borderRadius: 7, border: `1px solid ${C.line}`, background: C.surface,
-      color: has ? "#7ea6e6" : C.textFaintest, opacity: has ? 1 : 0.5 }}>
+      color: has ? C.info : C.textFaintest, opacity: has ? 1 : 0.5 }}>
       <WrenchIcon size={14} />
     </span>
   </button>
@@ -75,7 +75,7 @@ const WrenchBtn = ({ onClick, has }) => (
 
 const SetupBtn = ({ onClick, phone = false }) => (
   <button onClick={onClick} title="View car setup"
-    style={{ ...actionBtn(C.borderStrong, "#7ea6e6", phone), width: phone ? 44 : 42, padding: 0, justifyContent: "center", gap: 0 }}>
+    style={{ ...actionBtn(C.borderStrong, C.info, phone), width: phone ? 44 : 42, padding: 0, justifyContent: "center", gap: 0 }}>
     <WrenchIcon size={phone ? 13 : 16} />
   </button>
 );
@@ -85,7 +85,7 @@ const SetupBtn = ({ onClick, phone = false }) => (
 // gets destroyed by accident. The click only opens the confirmation.
 const DeleteBtn = ({ onClick, phone = false }) => (
   <button onClick={onClick} title="Delete lap" aria-label="Delete lap"
-    style={{ ...actionBtn("#4a2130", "#ff6b7d", phone), width: phone ? 44 : 42, padding: 0, justifyContent: "center", gap: 0 }}>
+    style={{ ...actionBtn(C.redLine, C.redHi, phone), width: phone ? 44 : 42, padding: 0, justifyContent: "center", gap: 0 }}>
     <TrashIcon size={phone ? 13 : 15} />
   </button>
 );
@@ -103,7 +103,7 @@ const PublishBtn = ({ lap, onPublish, phone = false }) => {
       title={elig.ok ? "Publish this lap to the leaderboard" : elig.reason}
       aria-label={elig.ok ? "Publish this lap to the leaderboard" : `Can't publish: ${elig.reason}`}
       style={{
-        ...actionBtn(elig.ok ? "#2c2150" : C.line, elig.ok ? "#b98cff" : C.textFaintest, phone),
+        ...actionBtn(elig.ok ? C.purpleLine : C.line, elig.ok ? C.purpleHi : C.textFaintest, phone),
         cursor: elig.ok ? "pointer" : "default",
         opacity: elig.ok ? 1 : 0.55,
       }}>{phone ? "🏆" : "🏆 Publish"}</button>
@@ -158,7 +158,7 @@ export default function AnalyticsScreen({
   // once the nav rail has taken its 78, and ~486px at the 1023px tablet ceiling
   // against the ~492px the roomy layout needs. Keying its density on `phone`
   // would hand the widest treatment to the two cases with the least room.
-  const { phone, compact } = useViewport();
+  const { phone, compact, rail } = useViewport();
   const [stripOpen, setStripOpen] = useState(true);
   const fileRef = useRef(null);
 
@@ -212,7 +212,7 @@ export default function AnalyticsScreen({
       // On a phone the panels below carry their own heights and the whole screen
       // scrolls in Shell's body, so the screen must be free to grow past the
       // viewport rather than squeezing its children into it.
-      ...(phone && { flex: "none", minHeight: "auto" }) }}>
+      ...((phone || rail) && { flex: "none", minHeight: "auto" }) }}>
 
       {/* Top bar */}
       {/* Title and best lap share one line on a phone, at the same sizes the Live
@@ -249,7 +249,7 @@ export default function AnalyticsScreen({
               {/* "" = no reference (null in the hub). There is deliberately no
                   automatic pick: the reference turns on the corner calls, so the
                   driver chooses it — see the reference block in BoxBoxApp. */}
-              <select value={referenceId || ""} onChange={(e) => onSelectReference(e.target.value || null)} style={selectStyle("#ffffff", phone)}
+              <select value={referenceId || ""} onChange={(e) => onSelectReference(e.target.value || null)} style={selectStyle(C.ref, phone)}
                 aria-label="Reference lap">
                 <option value="">None — no reference</option>
                 {referenceSources.map((s) => <option key={s.id} value={s.id}>{labelFor(s)}</option>)}
@@ -258,14 +258,14 @@ export default function AnalyticsScreen({
             </div>
             <input ref={fileRef} type="file" accept=".json" multiple style={{ display: "none" }}
               onChange={(e) => { Array.from(e.target.files).forEach(onLoadTrace); e.target.value = ""; }} />
-            <button onClick={() => fileRef.current.click()} title="Load a trace JSON from the Calibrator" aria-label="Load a trace file" style={actionBtn(C.borderStrong, "#9aa3b8", phone)}>{phone ? "↧" : "↧ Load"}</button>
+            <button onClick={() => fileRef.current.click()} title="Load a trace JSON from the Calibrator" aria-label="Load a trace file" style={actionBtn(C.borderStrong, C.textMid, phone)}>{phone ? "↧" : "↧ Load"}</button>
             {selectedRef?.setup && <SetupBtn onClick={() => onOpenSetup(selectedRef)} phone={phone} />}
             {selectedRef && (
               // A loaded trace is only REMOVED from this session (✕, harmless); a
               // recorded lap picked as the reference is DELETED (bin, confirmed).
               refIsLoaded
                 ? <button onClick={() => onRemoveTrace(selectedRef.id)} title="Remove trace" aria-label="Remove trace"
-                    style={actionBtn("#3a2400", "#ff9100", phone)}>✕</button>
+                    style={actionBtn(C.orangeLine, C.orange, phone)}>✕</button>
                 : <DeleteBtn onClick={() => setPendingDelete(selectedRef)} phone={phone} />
             )}
           </div>
@@ -289,7 +289,7 @@ export default function AnalyticsScreen({
             {selectedComparisonIsLap && (
               <>
                 {comparisonLap.setup && <SetupBtn onClick={() => onOpenSetup(comparisonLap)} phone={phone} />}
-                <button onClick={() => requestSave(comparisonLap)} title="Save lap to a .json file" aria-label="Save lap to a file" style={actionBtn("#0c3a1c", "#00e676", phone)}>{phone ? "⬇" : "⬇ Save"}</button>
+                <button onClick={() => requestSave(comparisonLap)} title="Save lap to a .json file" aria-label="Save lap to a file" style={actionBtn(C.greenLine, C.green, phone)}>{phone ? "⬇" : "⬇ Save"}</button>
                 {onPublishLap && <PublishBtn lap={comparisonLap} onPublish={onPublishLap} phone={phone} />}
                 <DeleteBtn onClick={() => setPendingDelete(comparisonLap)} phone={phone} />
               </>
@@ -307,7 +307,10 @@ export default function AnalyticsScreen({
           stack. On a phone that's unreadable, so the row becomes a COLUMN and each
           panel takes a fixed height and scrolls past instead. */}
       <div style={{ flex: 1, minHeight: 0, display: "flex", gap: 14,
-        ...(phone && { flexDirection: "column", flex: "none", minHeight: "auto" }) }}>
+        ...(phone && { flexDirection: "column", flex: "none", minHeight: "auto" }),
+        // A phone on its side has ~390px in all: filling that squashed the map and
+        // the traces to a few pixels each, so there they get a real height and scroll.
+        ...(rail && { flex: "none", height: 820 }) }}>
         {/* On a phone this wrapper has no job left. Its only purpose is to hold
             the map and the consistency strip together as ONE of the two desktop
             columns, and the row above is already a column here. `display:
@@ -421,7 +424,7 @@ export default function AnalyticsScreen({
                   return (
                     <div key={lap.id} style={{ display: "grid", gridTemplateColumns: matrixCols(compact), gap: compact ? 6 : 8, alignItems: "center",
                       background: cur ? C.elevated : C.inset, border: `1px solid ${cur ? C.blue : invalid ? C.red : C.line}`, borderRadius: 8, padding: "9px 10px" }}>
-                      <div style={{ fontFamily: FONT.mono, fontSize: compact ? 13 : 15, fontWeight: 700, color: invalid ? C.textDim : cur ? "#fff" : C.textMuted }}>{lap.lapNumber ?? "?"}</div>
+                      <div style={{ fontFamily: FONT.mono, fontSize: compact ? 13 : 15, fontWeight: 700, color: invalid ? C.textDim : cur ? C.text : C.textMuted }}>{lap.lapNumber ?? "?"}</div>
                       {cells.map((c, i) => (
                         // Side by side on desktop; on a compact the delta drops
                         // UNDER its sector time. Both readings still fit a ~50px

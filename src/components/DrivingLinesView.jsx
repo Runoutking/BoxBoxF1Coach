@@ -23,11 +23,12 @@
 //     the time gap builds instead of both cars finishing together.
 
 import { useState, useRef, useEffect, useMemo, useCallback } from "react";
-import { C, FONT } from "../lib/ui/tokens.js";
+import { C, FONT, alpha, DARK_SCENE } from "../lib/ui/tokens.js";
 import { clamp, formatLapTime } from "../lib/format.js";
 import { cornerLabel, resolveSlug, CORNER_NAMES } from "../lib/cornerData.js";
 import { pedalT, pedalColor, posAtFrac, posAtFracSmooth, headingAtDeg, catmullRomBezier,
          buildEvenPath } from "../lib/racingLine.js";
+import { labelSide, labelAt, outlineCentre } from "../lib/labelSide.js";
 import TrackCamView from "./TrackCamView.jsx";
 import TrackOrbitView from "./TrackOrbitView.jsx";
 import Hint from "./Hint.jsx";
@@ -39,6 +40,7 @@ import { usePlayhead, setPlayhead } from "../lib/playheadStore.js";
 const COMP_COLOR = "#34c8ff";   // cyan — driven / comparison lap (cockpit token)
 const REF_COLOR  = "#ffffff";   // white — reference / benchmark lap (dotted on the map)
 const BRAKE_ON   = 12;          // brake % that counts as "on the brakes" (matches BoxBoxApp)
+const ROAD_HALF_M = 7;            // about half a road, so corner names clear its edge
 const MIN_ZOOM = 0.5, MAX_ZOOM = 8; // map framing range; high end lets a single corner fill the view
 
 // ─── Curved path segments ─────────────────────────────────────────────────────
@@ -362,12 +364,13 @@ export default function DrivingLinesView({
   const playhead = usePlayhead();
   const onSeek = setPlayhead;
   // `phone` decides LAYOUT (overlays becoming stacked rows); `coarse` decides TAP
-  // SIZE. They are not the same question and a landscape phone is exactly where
-  // they diverge: at 873×393 it is above the 639px `phone` breakpoint, so it
-  // takes every desktop control here — and index.html's coarse-pointer floor
-  // lifts their HEIGHT but never their WIDTH, which left the zoom buttons 18px
-  // and the segment steppers 24px across on a device driven by a thumb.
-  const { phone, coarse } = useViewport();
+  // SIZE. A phone on its side (`rail`) stacks too: it is wider than the phone
+  // breakpoint, but the map gets half of it, ~340px, and boxes sized for a thumb
+  // cover each other there. A touch laptop is `coarse` with the desktop layout,
+  // which is why the two stay separate — index.html's coarse-pointer floor lifts a
+  // control's HEIGHT but never its WIDTH.
+  const { phone: portrait, rail, coarse } = useViewport();
+  const phone = portrait || rail;
   // Square, thumb-sized, and only when there is a thumb.
   const tapSquare = coarse ? { width: 44, height: 44, minHeight: 44 } : null;
   const [viewMode, setViewMode] = useState("segments"); // "segments" | "sectors"
@@ -515,16 +518,21 @@ export default function DrivingLinesView({
       // Name straight from the official numbering, not from `corners` — that list
       // can still be the legacy fallback table on a circuit we haven't fitted yet.
       const names = CORNER_NAMES[slug] || [];
+      const flat = rows.map((r) => ({ x: r.x, y: r.z })), centre = outlineCentre(flat);
       return marks.map((m, i) => ({
+        side: labelSide(flat, m.row, centre),
         x: rows[m.row].x, z: rows[m.row].z,
         name: cornerLabel({ n: i + 1, name: names[i]?.name || "" }),
       }));
     }
     const anchor = compLine || refLine;
     if (!anchor) return [];
+    const flat = anchor.pts.map((p) => ({ x: p.x, y: p.z })), centre = outlineCentre(flat);
     return corners.map((c) => {
       const p = posAtFrac(anchor, c.f);
-      return { x: p.x, z: p.z, name: c.name };
+      let at = 0;
+      for (let i = 1; i < flat.length; i++) if (Math.abs(anchor.distAt[i] - c.f) < Math.abs(anchor.distAt[at] - c.f)) at = i;
+      return { x: p.x, z: p.z, name: c.name, side: labelSide(flat, at, centre) };
     });
   }, [trackModel, corners, compLine, refLine, slug]);
 
@@ -923,6 +931,19 @@ export default function DrivingLinesView({
     return () => el.removeEventListener("wheel", onWheel);
   }, [camMode, lines.length]);
 
+  // The viewport's size, so corner names and markers are drawn at a true pixel size.
+  const [mapSize, setMapSize] = useState({ w: 640, h: 420 });
+  useEffect(() => {
+    const el = mapViewportRef.current;
+    if (!el || typeof ResizeObserver === "undefined") return;
+    const ro = new ResizeObserver(([e]) => {
+      const { width: w, height: h } = e.contentRect;
+      if (w > 0 && h > 0) setMapSize((m) => (m.w === w && m.h === h ? m : { w, h }));
+    });
+    ro.observe(el);
+    return () => ro.disconnect();
+  }, [lines.length]);
+
   const onBarDown = (e) => { onSetPlaying?.(false); scrubFrom(e.clientX);
     const move = ev => scrubFrom(ev.clientX);
     const up = () => { window.removeEventListener("pointermove", move); window.removeEventListener("pointerup", up); scrubEnd.current = null; };
@@ -932,7 +953,7 @@ export default function DrivingLinesView({
 
   const pill = (active) => ({
     background: active ? "var(--elevated)" : "transparent",
-    color: active ? "var(--text)" : "var(--text-faint)",
+    color: active ? "var(--text)" : C.textMid,
     border: `1px solid ${active ? "var(--border-strong)" : "transparent"}`,
     borderRadius: 6, padding: "4px 12px", fontSize: 10, fontWeight: active ? 700 : 400,
     cursor: "pointer", letterSpacing: 1, textTransform: "uppercase", fontFamily: "inherit",
@@ -941,24 +962,33 @@ export default function DrivingLinesView({
   // opaque surface tokens would read as a solid block over the track.
   const glassPill = (active) => ({
     ...pill(active),
-    background: active ? "rgba(255,255,255,0.10)" : "transparent",
-    border: `1px solid ${active ? "rgba(255,255,255,0.16)" : "transparent"}`,
-    color: active ? "#e8edf5" : "#8b94a8",
+    background: active ? C.veilOn : "transparent",
+    border: `1px solid ${active ? C.borderStrong : "transparent"}`,
+    color: active ? C.textHi : C.textMuted,
   });
   const navBtn = {
     width: 24, height: 24, display: "flex", alignItems: "center", justifyContent: "center",
-    background: "transparent", color: "var(--text-mid, #cfd6e6)", border: `1px solid ${C.borderStrong}`,
+    background: "transparent", color: C.textMid, border: `1px solid ${C.borderStrong}`,
     borderRadius: 6, cursor: "pointer", fontSize: 12, fontFamily: "inherit", flex: "none", padding: 0,
   };
   const overlayBox = {
-    position: "absolute", zIndex: 3, background: "rgba(8,11,18,0.85)",
+    background: C.glass, pointerEvents: "auto", flex: "none",
     border: `1px solid ${C.borderStrong}`, borderRadius: 10, backdropFilter: "blur(3px)",
+  };
+  // Desktop: the boxes over the map live in two flex rows, one along each edge,
+  // so they WRAP when the map is narrow instead of landing on each other. Placed
+  // one by one from the corners they did collide: the line key covered the
+  // 3D / T-Cam / Compare pills at 1440 wide. The rows themselves take no clicks,
+  // so the map between the boxes can still be dragged.
+  const overlayRow = {
+    position: "absolute", left: 10, right: 10, zIndex: 3, pointerEvents: "none",
+    display: "flex", justifyContent: "space-between", gap: 10,
   };
 
   if (!lines.length) {
     return (
       <div style={{flex:1,minHeight:0,display:"flex",flexDirection:"column",alignItems:"center",justifyContent:"center",
-        textAlign:"center",padding:24,color:"var(--text-faintest)",fontSize:12,lineHeight:1.6}}>
+        textAlign:"center",padding:24,color:C.textDim,fontSize:12,lineHeight:1.6}}>
         No racing line to draw yet.<br />
         Drive a lap live on this circuit (so the car's track positions are captured),
         then pick two such laps to compare their lines.
@@ -972,7 +1002,9 @@ export default function DrivingLinesView({
   // don't need the per-frame glide to reach React — see vbRef above. During a
   // zoom glide the labels take their final size at its start, ~0.5 s early.
   const scBox = targetVb || vbox;
-  const sc = scBox ? (scBox.w + scBox.h) / 1100 : 1;
+  // The map is drawn "meet", so the tighter axis sets the scale. Guessing it from
+  // w + h drew the corner names at ~6 px on a tall, narrow segment.
+  const sc = scBox ? Math.max(scBox.w / mapSize.w, scBox.h / mapSize.h) : 1;
   // Car marker size. Overlays like corner labels are scaled by `sc` to stay a
   // CONSTANT on-screen size — but a car that never changes size looks huge over a
   // zoomed-out track and tiny in a zoomed-in corner. So size the cars in REAL-WORLD
@@ -1005,15 +1037,14 @@ export default function DrivingLinesView({
   // ordinary rows above and below the map. Built once here and placed twice, so
   // there is one definition of each control rather than a phone copy to keep in
   // step. `stacked` = the phone form: no absolute positioning, full width.
-  const stackedBox = { position: "relative", zIndex: 3, background: "rgba(8,11,18,0.85)",
+  const stackedBox = { position: "relative", zIndex: 3, background: C.glass,
     border: `1px solid ${C.borderStrong}`, borderRadius: 10, flex: "none" };
 
   const camPills = (
     <div style={phone
-      ? { display:"flex",gap:3,background:"rgba(8,11,18,0.7)",border:`1px solid ${C.borderStrong}`,
+      ? { display:"flex",gap:3,background:C.glass,border:`1px solid ${C.borderStrong}`,
           borderRadius:8,padding:3,flex:"none" }
-      : { position:"absolute",left:"50%",transform:"translateX(-50%)",top:8,zIndex:3,
-          display:"flex",gap:3,background:"rgba(8,11,18,0.7)",border:`1px solid ${C.borderStrong}`,
+      : { flex:"none",pointerEvents:"auto",display:"flex",gap:3,background:C.glass,border:`1px solid ${C.borderStrong}`,
           borderRadius:8,padding:3,backdropFilter:"blur(3px)" }}>
       {[["map","Map"],["orbit","3D"],["tcam","T-Cam"],["compare","Compare"]].map(([m,l])=>(
         <button key={m} onClick={()=>setCamMode(m)}
@@ -1021,7 +1052,7 @@ export default function DrivingLinesView({
           title={m === "compare" && !canCompare ? "Needs two laps with position data" : ""}
           // These four ARE the view switch, so they were given the full 44px
           // coarse floor when they were 79×21 — a fifth of a fingertip tall.
-          // 32 on a PORTRAIT phone is a deliberate step back from that, and the
+          // 32 on a phone is a deliberate step back from that, and the
           // reasoning is area rather than a relaxed rule: they span the row via
           // `flex: 1 1 0`, which makes each one 79px wide, so 79×32 is 2,528px²
           // against the 1,936px² of the nominal 44×44 the floor is protecting.
@@ -1030,15 +1061,13 @@ export default function DrivingLinesView({
           // iOS segmented control has always used, for the same reason.)
           //
           // Keyed on `phone`, not `coarse`, because this is a LAYOUT decision:
-          // only in portrait is the pill row an in-flow row whose height costs
-          // the map its share. On a landscape phone the pills are absolutely
-          // positioned OVER the map, so shrinking them would buy no space at all
-          // and would just make a target smaller.
+          // only stacked is the pill row an in-flow row whose height costs the
+          // map its share. On a touch laptop the pills float OVER the map, so
+          // shrinking them would just make a target smaller.
           style={{...glassPill(camMode===m),padding: phone ? "4px 6px" : "3px 10px",
             ...(phone && { flex:"1 1 0", fontSize:10, height: 32, minHeight: 32 }),
-            // Width floor for the short labels — "3D" came out 37px on a
-            // landscape phone, where the pills size to their text instead of
-            // sharing the row. Height is the stylesheet's to grant; width isn't.
+            // Width floor for the short labels — "3D" comes out 37px where the
+            // pills size to their text instead of sharing the row. Height is the stylesheet's to grant; width isn't.
             ...(coarse && { minWidth: 44 }),
             opacity: m === "compare" && !canCompare ? 0.35 : 1,
             cursor: m === "compare" && !canCompare ? "not-allowed" : "pointer"}}>{l}</button>
@@ -1056,12 +1085,12 @@ export default function DrivingLinesView({
   // the row has to hold play, speed, sync and the clock beside it.
   const deltaReadout = (
     <>
-      <span style={{fontFamily:FONT.mono,fontSize:11,color:"#8b94a8",whiteSpace:"nowrap"}}>
-        {phone ? "Δ " : "Delta: "}<span style={{fontWeight:800,color:delta==null?"#8b94a8":delta<0?C.green:delta>0?C.red:"#e8edf5"}}>
+      <span style={{fontFamily:FONT.mono,fontSize:11,color:C.textMuted,whiteSpace:"nowrap"}}>
+        {phone ? "Δ " : "Delta: "}<span style={{fontWeight:800,color:delta==null?C.textMuted:delta<0?C.green:delta>0?C.red:C.textHi}}>
           {delta==null?"—":fmtd(delta)}</span>
       </span>
       {!phone && (
-        <span style={{fontFamily:FONT.mono,fontSize:11,color:"#8b94a8",whiteSpace:"nowrap"}}>⟷ {distText}</span>
+        <span style={{fontFamily:FONT.mono,fontSize:11,color:C.textMuted,whiteSpace:"nowrap"}}>⟷ {distText}</span>
       )}
     </>
   );
@@ -1074,7 +1103,7 @@ export default function DrivingLinesView({
   const colourToggle = compHasGrip && camMode === "map" && (
     <span role="group" aria-label="Colour the driven line by"
       style={{display:"flex",alignItems:"center",gap:3,pointerEvents:"auto",flex:"none"}}>
-      {!phone && <span style={{fontSize:9,letterSpacing:1,color:"#5b6478",textTransform:"uppercase",marginRight:3}}>Colour</span>}
+      {!phone && <span style={{fontSize:9,letterSpacing:1,color:C.textFaint,textTransform:"uppercase",marginRight:3}}>Colour</span>}
       {[["pedals","Pedals"],["grip","Front grip"]].map(([m,l]) => (
         <button key={m} type="button" aria-pressed={lineColour===m} onClick={()=>setLineColour(m)}
           title={m === "grip" ? GRIP_KEY_TEXT : "Driven line by throttle (green) and brake (red)"}
@@ -1095,45 +1124,40 @@ export default function DrivingLinesView({
     <>
       {gripColours && camMode === "map" ? (
         <Hint text={GRIP_KEY_TEXT}
-          style={{display:"flex",alignItems:"center",gap:6,fontSize:9,color:"#8b94a8",pointerEvents:"auto"}}>
+          style={{display:"flex",alignItems:"center",gap:6,fontSize:9,color:C.textMuted,pointerEvents:"auto"}}>
           <svg width="20" height="6">
             {GRIP_BANDS.map((b, i) => (
               <line key={i} x1={i * 5} y1="3" x2={i * 5 + 5} y2="3" stroke={b.color} strokeWidth="2.5"/>
             ))}
           </svg>Driven</Hint>
       ) : (
-      <span style={{display:"flex",alignItems:"center",gap:6,fontSize:9,color:"#8b94a8"}}>
+      <span style={{display:"flex",alignItems:"center",gap:6,fontSize:9,color:C.textMuted}}>
         <svg width="20" height="6">
           <defs><linearGradient id="drivenLegend" x1="0" y1="0" x2="1" y2="0">
             <stop offset="0%" stopColor={pedalColor(0)} />
             <stop offset="50%" stopColor={pedalColor(0.5)} />
             <stop offset="100%" stopColor={pedalColor(1)} />
           </linearGradient></defs>
-          <line x1="0" y1="3" x2="20" y2="3" stroke="url(#drivenLegend)" strokeWidth="2.5"/>
+          <rect x="0" y="1.75" width="20" height="2.5" fill="url(#drivenLegend)"/>
         </svg>Driven</span>
       )}
-      <span style={{display:"flex",alignItems:"center",gap:6,fontSize:9,color:"#8b94a8"}}>
-        <svg width="20" height="6"><line x1="0" y1="3" x2="20" y2="3" stroke={REF_COLOR} strokeWidth="2.5" strokeOpacity="0.7" strokeDasharray="4 8" strokeLinecap="round"/></svg>Reference</span>
-      <span style={{display:"flex",alignItems:"center",gap:6,fontSize:9,color:"#8b94a8"}}>
+      <span style={{display:"flex",alignItems:"center",gap:6,fontSize:9,color:C.textMuted}}>
+        <svg width="20" height="6"><line x1="0" y1="3" x2="20" y2="3" stroke={C.ref} strokeWidth="2.5" strokeOpacity="0.7" strokeDasharray="4 8" strokeLinecap="round"/></svg>Reference</span>
+      <span style={{display:"flex",alignItems:"center",gap:6,fontSize:9,color:C.textMuted}}>
         <svg width="10" height="10"><circle cx="5" cy="5" r="4" fill="#ff2d2d" stroke="#0b0e14" strokeWidth="1"/></svg>Ref brake</span>
     </>
   );
 
-  const deltaBox = (
-    <div style={{...overlayBox,right:10,top:10,pointerEvents:"none",
-      display:"flex",alignItems:"center",gap:12,padding:"5px 10px"}}>
-      {deltaReadout}
-      <span style={{width:1,alignSelf:"stretch",background:C.borderStrong}} />
-      {legend}
-    </div>
-  );
-  // Desktop: the colour switch is a second row under the key rather than more of
-  // it. The key's box already runs to the camera pills on a narrow window (a
-  // 443px map at 1024 wide), so widening it by the switch would push it across
-  // them; under it, the row is clear of the pills (which end 47px down).
-  const colourBox = colourToggle && (
-    <div style={{...overlayBox,right:10,top:48,display:"flex",alignItems:"center",padding:"4px 8px"}}>
-      {colourToggle}
+  // Desktop read-outs, top right: the delta, the line key and the colour switch.
+  // Three boxes that share a line on a wide map and stack on a narrow one. The
+  // first two are read-outs over a draggable map, so they take no clicks.
+  const readoutBox = {...overlayBox,display:"flex",alignItems:"center",gap:12,padding:"5px 10px"};
+  const readouts = (
+    <div style={{display:"flex",flexWrap:"wrap",justifyContent:"flex-end",alignContent:"flex-start",
+      gap:6,flex:"1 1 0",minWidth:0}}>
+      <div style={{...readoutBox,pointerEvents:"none"}}>{deltaReadout}</div>
+      <div style={{...readoutBox,pointerEvents:"none"}}>{legend}</div>
+      {colourToggle && <div style={{...readoutBox,padding:"4px 8px"}}>{colourToggle}</div>}
     </div>
   );
 
@@ -1143,7 +1167,7 @@ export default function DrivingLinesView({
           phone it rides the transport instead, stacked under the speed pills:
           it is a playback mode like they are, and the card is a read-out. */}
       {!phone && (
-        <div style={{display:"flex",gap:3,background:"rgba(255,255,255,0.04)",
+        <div style={{display:"flex",gap:3,background:C.veil,
           border:`1px solid ${C.borderStrong}`,borderRadius:8,padding:3,marginBottom:5}}>
           {[["pos","Pos-sync"],["pace","Pace-sync"]].map(([m,l])=>(
             <button key={m} onClick={()=>setSyncMode(m)} style={{...glassPill(syncMode===m),flex:1,padding:"3px 6px"}}>{l}</button>
@@ -1156,7 +1180,7 @@ export default function DrivingLinesView({
           are two more rows of chrome for a convenience, not for a capability. The
           card still names whichever segment the playhead is in. */}
       {!phone && (
-        <div style={{display:"flex",gap:3,background:"rgba(255,255,255,0.04)",
+        <div style={{display:"flex",gap:3,background:C.veil,
           border:`1px solid ${C.borderStrong}`,borderRadius:8,padding:3,marginBottom:7}}>
           {[["segments","Segments"],["sectors","Sectors"]].map(([m,l])=>(
             <button key={m} onClick={()=>setViewMode(m)} style={{...glassPill(viewMode===m),flex:1,padding:"3px 6px"}}>{l}</button>
@@ -1168,13 +1192,13 @@ export default function DrivingLinesView({
       <div style={{display:"flex",alignItems:"center",gap:8}}>
         {!phone && <button style={{...navBtn,...tapSquare}} title="Previous segment" aria-label="Previous segment" onClick={()=>gotoSeg(-1)}>‹</button>}
         <div style={{flex:1,minWidth:0,textAlign:"center",display:"flex",alignItems:"baseline",justifyContent:"center",gap:phone?6:8}}>
-          <span style={{fontFamily:FONT.mono,fontSize:phone?11:13,fontWeight:800,color:"#e8edf5",whiteSpace:"nowrap"}}>{seg.name}</span>
+          <span style={{fontFamily:FONT.mono,fontSize:phone?11:13,fontWeight:800,color:C.textHi,whiteSpace:"nowrap"}}>{seg.name}</span>
           {phone && seg.sub && (
-            <span style={{fontSize:9,letterSpacing:1,color:"#8b94a8",textTransform:"uppercase",
+            <span style={{fontSize:9,letterSpacing:1,color:C.textMuted,textTransform:"uppercase",
               overflow:"hidden",textOverflow:"ellipsis",whiteSpace:"nowrap"}}>{seg.sub}</span>
           )}
           {phone && (
-            <span style={{fontFamily:FONT.mono,fontSize:9,color:"#8b94a8",whiteSpace:"nowrap"}}>⟷ {distText}</span>
+            <span style={{fontFamily:FONT.mono,fontSize:9,color:C.textMuted,whiteSpace:"nowrap"}}>⟷ {distText}</span>
           )}
           {segDelta != null && (
             <span style={{fontFamily:FONT.mono,fontSize:phone?11:12,fontWeight:800,whiteSpace:"nowrap",
@@ -1184,18 +1208,18 @@ export default function DrivingLinesView({
         {!phone && <button style={{...navBtn,...tapSquare}} title="Next segment" aria-label="Next segment" onClick={()=>gotoSeg(1)}>›</button>}
       </div>
       {!phone && seg.sub && (
-        <div style={{textAlign:"center",fontSize:9,letterSpacing:1,color:"#8b94a8",textTransform:"uppercase",marginTop:2}}>{seg.sub}</div>
+        <div style={{textAlign:"center",fontSize:9,letterSpacing:1,color:C.textMuted,textTransform:"uppercase",marginTop:2}}>{seg.sub}</div>
       )}
       {/* The two laps' segment times: stacked on desktop, side by side on a phone
           — two half-width cells cost one row instead of two, and the pair is read
           as a comparison anyway. */}
       <div style={{marginTop:phone?4:7,display:"flex",
         ...(phone ? {flexDirection:"row",gap:8} : {flexDirection:"column",gap:4})}}>
-        {[[comparisonLabel, compSegT, COMP_COLOR], [referenceLabel, refSegT, REF_COLOR]].map(([label, t, color], i) => (
+        {[[comparisonLabel, compSegT, C.cyan], [referenceLabel, refSegT, C.ref]].map(([label, t, color], i) => (
           <div key={i} style={{display:"flex",alignItems:"center",gap:phone?5:7,...(phone&&{flex:"1 1 0",minWidth:0})}}>
             <span style={{width:8,height:8,borderRadius:2,flex:"none",background:color}} />
-            <span style={{flex:1,minWidth:0,fontSize:10,color:"#aeb8cc",overflow:"hidden",textOverflow:"ellipsis",whiteSpace:"nowrap"}}>{label}</span>
-            <span style={{fontFamily:FONT.mono,fontSize:phone?11:12,fontWeight:700,color:"#e8edf5",whiteSpace:"nowrap"}}>{fmtSeg(t)}</span>
+            <span style={{flex:1,minWidth:0,fontSize:10,color:C.textMid,overflow:"hidden",textOverflow:"ellipsis",whiteSpace:"nowrap"}}>{label}</span>
+            <span style={{fontFamily:FONT.mono,fontSize:phone?11:12,fontWeight:700,color:C.textHi,whiteSpace:"nowrap"}}>{fmtSeg(t)}</span>
           </div>
         ))}
       </div>
@@ -1203,7 +1227,7 @@ export default function DrivingLinesView({
   );
 
   const segCard = segInner && (
-    <div style={{...overlayBox,left:10,bottom:10,minWidth:200,maxWidth:250,padding:"8px 10px"}}>
+    <div style={{...overlayBox,minWidth:200,maxWidth:250,padding:"8px 10px"}}>
       {segInner}
     </div>
   );
@@ -1221,18 +1245,18 @@ export default function DrivingLinesView({
         onClick={()=>setZoom(z=>clamp(z/1.25,MIN_ZOOM,MAX_ZOOM))}>−</button>
       <input type="range" min={MIN_ZOOM} max={MAX_ZOOM} step={0.01} value={zoom} title="Zoom" aria-label="Zoom"
         onChange={(e)=>setZoom(Number(e.target.value))}
-        style={{width:phone?"100%":110,
+        style={{width:phone?"100%":76,
           // 18px, not the 44px tap floor: the thumb is the target here and it is
           // full size either way, while the track's height buys nothing.
           ...(phone&&{flex:"1 1 0",minWidth:0,minHeight:0,height:18}),
-          accentColor:COMP_COLOR}} />
+          accentColor:C.cyan}} />
       <button style={{...navBtn,border:"none",width:18,...tapSquare}} title="Zoom in" aria-label="Zoom in"
         onClick={()=>setZoom(z=>clamp(z*1.25,MIN_ZOOM,MAX_ZOOM))}>＋</button>
     </>
   );
 
   const zoomBar = zoomControls && (
-    <div style={{...overlayBox,left:"50%",transform:"translateX(-50%)",bottom:10,borderRadius:999,
+    <div style={{...overlayBox,margin:"0 auto",borderRadius:999,
       display:"flex",alignItems:"center",gap:8,padding:"5px 12px"}}>
       {zoomControls}
     </div>
@@ -1269,7 +1293,7 @@ export default function DrivingLinesView({
           takes the desktop 38px path and would otherwise keep the opt-out with
           it, immune to the floor. */}
       <button onClick={()=>{ if (!playing && playhead >= 0.999) onSeek?.(0); onSetPlaying?.(!playing); }} title={playing?"Pause":"Play"} aria-label={playing?"Pause":"Play"}
-        style={{width:38,height:38,...(coarse?tapSquare:{minHeight:0}),borderRadius:"50%",border:"none",background:COMP_COLOR,color:"#051018",
+        style={{width:38,height:38,...(coarse?tapSquare:{minHeight:0}),borderRadius:"50%",border:"none",background:C.cyan,color:C.onData,
           fontSize:13,fontWeight:800,cursor:"pointer",flex:"none",display:"flex",alignItems:"center",justifyContent:"center"}}>
         {playing?"❚❚":"▶"}</button>
       {/* Speed, and on a phone the sync mode beside it in the same pill size —
@@ -1291,7 +1315,7 @@ export default function DrivingLinesView({
           ))}
         </div>
       )}
-      <span style={{flex:"none",fontFamily:FONT.mono,fontSize:phone?12:15,fontWeight:800,color:"#e8edf5",
+      <span style={{flex:"none",fontFamily:FONT.mono,fontSize:phone?12:15,fontWeight:800,color:C.textHi,
         minWidth:phone?64:82,...(phone&&{marginLeft:"auto",textAlign:"right"})}}>
         {formatLapTime(elapsed, 3)}</span>
       {phone && (
@@ -1314,15 +1338,15 @@ export default function DrivingLinesView({
         style={{position:"relative",height:phone?28:34,display:"flex",alignItems:"center",cursor:"pointer",
         touchAction:"none",
         ...(phone ? {flex:"1 1 100%",minWidth:0} : {flex:1})}}>
-        <div style={{position:"absolute",left:0,right:0,height:6,borderRadius:3,background:"#1c2230"}} />
-        <div style={{position:"absolute",left:0,height:6,borderRadius:3,background:COMP_COLOR,width:`${playhead*100}%`}} />
+        <div style={{position:"absolute",left:0,right:0,height:6,borderRadius:3,background:C.line}} />
+        <div style={{position:"absolute",left:0,height:6,borderRadius:3,background:C.cyan,width:`${playhead*100}%`}} />
         {/* Sector dividers */}
         {sectors.slice(1).map((s,i)=>(
-          <div key={`sec-${i}`} style={{position:"absolute",left:`${s.start*100}%`,top:"50%",transform:"translate(-50%,-50%)",width:1,height:16,background:"#2b3346"}} />
+          <div key={`sec-${i}`} style={{position:"absolute",left:`${s.start*100}%`,top:"50%",transform:"translate(-50%,-50%)",width:1,height:16,background:C.borderStrong}} />
         ))}
         {/* Corner ticks */}
         {corners.map((c,i)=>(
-          <div key={i} style={{position:"absolute",left:`${c.f*100}%`,top:"50%",transform:"translate(-50%,-50%)",width:2,height:11,background:"#2b3346"}} />
+          <div key={i} style={{position:"absolute",left:`${c.f*100}%`,top:"50%",transform:"translate(-50%,-50%)",width:2,height:11,background:C.borderStrong}} />
         ))}
         {/* Time lost / gained per segment, as a band under the track: red where
             the driven lap lost more than a tenth, yellow for a smaller loss,
@@ -1337,11 +1361,11 @@ export default function DrivingLinesView({
         {/* Reference car position (diverges from the knob in pace-sync) */}
         {refLine && compLine && syncMode==="pace" && (
           <div title="Reference car" style={{position:"absolute",left:`${refFrac*100}%`,top:"50%",
-            transform:"translate(-50%,-50%)",width:9,height:9,borderRadius:"50%",background:"transparent",border:`2px solid ${REF_COLOR}`}} />
+            transform:"translate(-50%,-50%)",width:9,height:9,borderRadius:"50%",background:"transparent",border:`2px solid ${C.ref}`}} />
         )}
         {/* Knob */}
         <div style={{position:"absolute",left:`${playhead*100}%`,top:"50%",transform:"translate(-50%,-50%)",width:16,height:16,borderRadius:"50%",
-          background:COMP_COLOR,border:"3px solid #0b0e14",boxShadow:`0 0 9px ${COMP_COLOR}aa`}} />
+          background:C.cyan,border:`3px solid ${C.surface}`,boxShadow:`0 0 0 1px ${C.cyan}`}} />
       </div>
     </div>
   );
@@ -1356,7 +1380,7 @@ export default function DrivingLinesView({
           <button key={s.i} type="button" onClick={() => { onSetPlaying?.(false); onSeek?.(s.start + 1e-4); }}
             title={`Jump to ${s.name}`}
             style={{...pill(false),display:"inline-flex",alignItems:"center",gap:5,
-              border:`1px solid ${lossColor(s.loss)}55`,...(coarse?{minHeight:44}:{minHeight:0})}}>
+              border:`1px solid ${alpha(lossColor(s.loss), 33)}`,...(coarse?{minHeight:44}:{minHeight:0})}}>
             <span style={{color:C.textBody2}}>{s.name}</span>
             <span style={{fontFamily:FONT.mono,fontWeight:800,color:lossColor(s.loss)}}>+{s.loss.toFixed(2)}</span>
           </button>
@@ -1367,7 +1391,7 @@ export default function DrivingLinesView({
   return (
     <div style={{flex:1,minHeight:0,display:"flex",flexDirection:"column",gap:phone?6:10,overflow:"hidden"}}>
       {hidden.length > 0 && (
-        <div style={{fontSize:10,color:"var(--text-faintest)",textAlign:"center",lineHeight:1.5}}>
+        <div style={{fontSize:10,color:C.textDim,textAlign:"center",lineHeight:1.5}}>
           {hidden.join(" · ")} — no position data, car hidden. Drive this lap live to capture its line.
         </div>
       )}
@@ -1388,7 +1412,11 @@ export default function DrivingLinesView({
         } : null)}
         style={{position:"relative",...(phone?{flex:"1 1 0"}:{flex:"1 1 auto"}),minHeight:phone?180:280,borderRadius:10,overflow:"hidden",
         ...(camMode === "map" && {touchAction:"pan-y"}),
-        border:"1px solid var(--line)",background:"radial-gradient(120% 120% at 50% 0%, #131a26 0%, #0a0d14 70%)"}}>
+        border:"1px solid var(--line)",
+        background:"radial-gradient(120% 120% at 50% 0%, var(--map-in, #131a26) 0%, var(--map-out, #0a0d14) 70%)",
+        // The T-Cam and 3D views are canvases painted in the dark palette whatever
+        // the mode, so the controls over them keep it too. The plan map follows it.
+        ...(camMode !== "map" && DARK_SCENE)}}>
         {/* Onboard camera. Swaps only the VIEWPORT — every overlay below is an
             absolutely-positioned sibling and carries straight over. */}
         {onboard && camLine && (
@@ -1412,15 +1440,16 @@ export default function DrivingLinesView({
             {road && (
               <>
                 <path d={road.fill} fill="#10151f" fillRule="evenodd" />
-                <path d={road.edgeL} fill="none" stroke="#3a445c" strokeWidth={1.4} vectorEffect="non-scaling-stroke" />
-                <path d={road.edgeR} fill="none" stroke="#3a445c" strokeWidth={1.4} vectorEffect="non-scaling-stroke" />
+                <path d={road.edgeL} fill="none" stroke="var(--map-edge, #3a445c)" strokeWidth={1.4} vectorEffect="non-scaling-stroke" />
+                <path d={road.edgeR} fill="none" stroke="var(--map-edge, #3a445c)" strokeWidth={1.4} vectorEffect="non-scaling-stroke" />
               </>
             )}
             {/* Corner markers */}
             {cornerMarks.map((c, i) => (
               <g key={i} pointerEvents="none">
-                <circle cx={c.x} cy={c.z} r={3.2 * sc} fill="#0b0e14" stroke="#5b6b8c" strokeWidth={1.1 * sc} />
-                <text x={c.x + 6 * sc} y={c.z + 3.5 * sc} fill="#8b94a8" fontSize={10 * sc} fontWeight={700}
+                <circle cx={c.x} cy={c.z} r={3.2 * sc} fill={C.surface} stroke="var(--map-dot, #5b6b8c)" strokeWidth={1.1 * sc} />
+                <text {...labelAt(c.x, c.z, c.side, ROAD_HALF_M + 5 * sc, 10 * sc)} fill={C.textMuted} fontSize={10 * sc} fontWeight={700}
+                  stroke={C.bg} strokeWidth={3 * sc} strokeLinejoin="round" paintOrder="stroke"
                   fontFamily={FONT.mono}>{c.name}</text>
               </g>
             ))}
@@ -1433,7 +1462,7 @@ export default function DrivingLinesView({
               // Dash pattern is in SCREEN px here (non-scaling-stroke covers the dashes
               // too), so keep it CONSTANT — scaling it by `sc` made the slots shrink to a
               // solid line as you zoomed in.
-              <path d={refPath} fill="none" stroke={REF_COLOR} strokeWidth={2.6} strokeOpacity={0.7}
+              <path d={refPath} fill="none" stroke={road ? REF_COLOR : C.ref} strokeWidth={2.6} strokeOpacity={0.7}
                 strokeDasharray="4 8" strokeLinecap="round"
                 vectorEffect="non-scaling-stroke" strokeLinejoin="round" />
             )}
@@ -1452,49 +1481,62 @@ export default function DrivingLinesView({
           </svg>
         )}
 
-        {/* Track label (top-left) */}
-        <div style={{position:"absolute",left:12,top:11,zIndex:3,pointerEvents:"none",
-          fontFamily:FONT.mono,fontSize:9,letterSpacing:1.5,color:"#5b6478",textTransform:"uppercase"}}>
-          {trackName || "Track"}
-          {/* A synthetic road is mildly misleading in plan view and ACTIVELY
-              misleading from the seat, so say so louder in the camera modes. */}
-          {trackModel && trackModel.status === "fallback"
-            ? (onboard ? " · ⚠ approximate track shape" : " · approximate track")
-            : ""}
-          {/* Say when the road had to be moved to sit under the car. The shipped
-              centerlines are OSM traces and the fit is rigid, so on some circuits
-              the geometry is locally out by more than a track width — invisible on
-              the map, but from the seat it's the difference between driving on the
-              road and driving beside it. Don't hide the correction; report it. */}
-          {camMode !== "map" && trackModel?.seated > 2
-            ? ` · road seated ±${trackModel.seated.toFixed(0)} m` : ""}
+        {/* Top edge: camera mode and the live read-outs, the track's name under the pills */}
+        <div style={{...overlayRow,top:8}}>
+          <div style={{display:"flex",flexDirection:"column",alignItems:"flex-start",gap:6,minWidth:0}}>
+            {!phone && camPills}
+            {/* As wide as the pills and no wider, so a long name wraps instead of
+                running under the key; on the narrowest map the key reaches the
+                pills' column, so the name steps down past it. */}
+            <div style={{...(!phone && {width:0,minWidth:"100%",marginTop:mapSize.w<500?30:0}),
+              padding:"3px 2px",fontFamily:FONT.mono,fontSize:10,letterSpacing:1.5,
+              color:C.textMuted,textTransform:"uppercase"}}>
+              {trackName || "Track"}
+              {/* A synthetic road is mildly misleading in plan view and ACTIVELY
+                  misleading from the seat, so say so louder in the camera modes. */}
+              {trackModel && trackModel.status === "fallback"
+                ? (onboard ? " · ⚠ approximate track shape" : " · approximate track")
+                : ""}
+              {/* Say when the road had to be moved to sit under the car. The shipped
+                  centerlines are OSM traces and the fit is rigid, so on some circuits
+                  the geometry is locally out by more than a track width — invisible on
+                  the map, but from the seat it's the difference between driving on the
+                  road and driving beside it. Don't hide the correction; report it. */}
+              {camMode !== "map" && trackModel?.seated > 2
+                ? ` · road seated ±${trackModel.seated.toFixed(0)} m` : ""}
+            </div>
+          </div>
+          {!phone && readouts}
         </div>
-        {/* Camera mode (top-centre) + live delta / line legend (top-right) */}
-        {!phone && camPills}
-        {!phone && deltaBox}
-        {!phone && colourBox}
 
         {trackModel === null && (
           <div style={{position:"absolute",inset:0,display:"flex",alignItems:"center",justifyContent:"center",zIndex:2,
             pointerEvents:"none",fontFamily:FONT.mono,fontSize:11,letterSpacing:1.5,
-            color:"#5b6478",textTransform:"uppercase"}}>Aligning circuit…</div>
+            color:C.textFaint,textTransform:"uppercase"}}>Aligning circuit…</div>
         )}
 
-        {/* Segment card (bottom-left) + zoom (bottom-centre) */}
-        {!phone && segCard}
-        {!phone && zoomBar}
-
-        {/* Mini-map (bottom-right): whole circuit + current segment. Kept in the
-            camera modes, where it earns its space — an onboard view strips away
-            every bit of global context about where on the lap you are. */}
-        {mini && (
-          <div style={{...overlayBox,right:10,bottom:10,width:mini.MW,height:mini.MH,overflow:"hidden"}}>
-            <svg width="100%" height="100%" viewBox={`0 0 ${mini.MW} ${mini.MH}`}>
-              <path d={mini.path} fill="none" stroke="#39435a" strokeWidth={2} strokeLinejoin="round" />
-              {miniSegPath && <path d={miniSegPath} fill="none" stroke={COMP_COLOR} strokeWidth={3} strokeLinecap="round" />}
-              {compCar && (() => { const [u,v] = mini.map(compCar.x, compCar.z);
-                return <circle cx={u} cy={v} r={3} fill={COMP_COLOR} stroke="#0b0e14" strokeWidth={1} />; })()}
-            </svg>
+        {/* Bottom edge: segment card, then zoom and mini-map — the zoom moves above
+            the mini-map when the two don't fit side by side. The mini-map (whole
+            circuit + current segment) stays in the camera modes, where it earns its
+            space — an onboard view strips away every bit of global context about
+            where on the lap you are. */}
+        {!phone && (
+          <div style={{...overlayRow,bottom:10,alignItems:"flex-end"}}>
+            {segCard}
+            <div style={{display:"flex",flexWrap:"wrap",alignItems:"flex-end",justifyContent:"flex-end",
+              gap:10,flex:"1 1 0",minWidth:0}}>
+              {zoomBar}
+              {mini && (
+                <div style={{...overlayBox,width:mini.MW,height:mini.MH,overflow:"hidden"}}>
+                  <svg width="100%" height="100%" viewBox={`0 0 ${mini.MW} ${mini.MH}`}>
+                    <path d={mini.path} fill="none" stroke={C.ctl} strokeWidth={2} strokeLinejoin="round" />
+                    {miniSegPath && <path d={miniSegPath} fill="none" stroke={C.cyan} strokeWidth={3} strokeLinecap="round" />}
+                    {compCar && (() => { const [u,v] = mini.map(compCar.x, compCar.z);
+                      return <circle cx={u} cy={v} r={3} fill={C.cyan} stroke={C.surface} strokeWidth={1} />; })()}
+                  </svg>
+                </div>
+              )}
+            </div>
           </div>
         )}
       </div>

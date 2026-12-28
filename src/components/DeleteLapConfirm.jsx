@@ -17,7 +17,7 @@ export default function DeleteLapConfirm({ lap, onConfirm, onCancel }) {
     <ConfirmDialog title="Delete this lap?" danger confirmLabel="Delete lap"
       onConfirm={() => onConfirm(lap)} onCancel={onCancel}>
       <div style={{ color: C.textHi, fontWeight: 700 }}>{where}{type}</div>
-      <div style={{ fontFamily: FONT.mono, fontSize: 17, fontWeight: 800, color: "#fff", margin: "4px 0 12px" }}>
+      <div style={{ fontFamily: FONT.mono, fontSize: 17, fontWeight: 800, color: C.text, margin: "4px 0 12px" }}>
         {formatLapTime(lap.lapTime, 3)}
       </div>
       This permanently removes the lap and recalculates your personal bests and tallies.

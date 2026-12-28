@@ -56,7 +56,7 @@ export default function PublishPrompt({ lap, onPublish, onDismiss }) {
         }}>Not now</button>
         <button onClick={onPublish} style={{
           flex: 1, padding: "9px 0", borderRadius: 8, cursor: "pointer", fontFamily: FONT.ui,
-          border: `1px solid ${C.blue}`, background: C.blue, color: C.onAccent,
+          border: `1px solid ${C.rim}`, background: C.cta, color: C.onCta,
           fontSize: 11, fontWeight: 800, letterSpacing: 0.4,
         }}>Publish</button>
       </div>

@@ -73,7 +73,7 @@ export default function Hint({ text, children, style, as: Tag = "span", ...rest 
         <div role="tooltip" style={{
           position: "fixed", left: at.x, top: at.y, zIndex: 400,
           ...(at.above ? { transform: "translateY(-100%)" } : null),
-          maxWidth: MAX_W, background: "#0f1420f2", border: `1px solid ${C.borderStrong}`,
+          maxWidth: MAX_W, background: C.pop, border: `1px solid ${C.borderStrong}`,
           borderRadius: 8, padding: "8px 10px", boxShadow: "0 8px 24px rgba(0,0,0,.55)",
           fontFamily: FONT.ui, fontSize: 11, lineHeight: 1.5, color: C.textBody2,
           // The bubble is a read-out, never a target: a tap meant for whatever is

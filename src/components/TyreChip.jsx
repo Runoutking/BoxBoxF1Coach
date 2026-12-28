@@ -20,8 +20,8 @@ export default function TyreChip({ tyre, untagged = "condition" }) {
     <span style={{
       fontSize: 9, letterSpacing: 0.5, fontWeight: 700, textTransform: "uppercase",
       fontFamily: FONT.mono, padding: "2px 6px", borderRadius: 5, whiteSpace: "nowrap",
-      color: wet ? "#bcdcff" : C.textDim, background: wet ? "rgba(68,145,210,0.18)" : C.surface,
-      border: `1px solid ${wet ? "rgba(68,145,210,0.5)" : C.line}`,
+      color: wet ? C.info : C.textDim, background: wet ? C.infoBg : C.surface,
+      border: `1px solid ${wet ? C.infoLine : C.line}`,
     }}>{label || (wet ? "Wet" : "Dry")}</span>
   );
 }

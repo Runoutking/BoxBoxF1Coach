@@ -5,7 +5,7 @@
 // Escape, Android back and the backdrop all close it (ModalShell).
 
 import { useEffect, useState } from "react";
-import { C, FONT } from "../../lib/ui/tokens.js";
+import { C, FONT, onColor } from "../../lib/ui/tokens.js";
 import { formatLapTime } from "../../lib/format.js";
 import * as lapStore from "../../lib/lapStore.js";
 import { isDemoLap, isRankable } from "../../lib/driverStats.js";
@@ -54,7 +54,7 @@ export default function SwitchDriverModal({ drivers = [], activeDriver, activeLa
           fontSize: 12, fontWeight: 700, letterSpacing: .5, cursor: "pointer", fontFamily: FONT.ui,
         }}>
           <span style={{ display: "inline-flex", alignItems: "center", justifyContent: "center",
-            width: 20, height: 20, borderRadius: 6, background: C.blue, color: "#fff", fontSize: 15, lineHeight: 1 }}>+</span>
+            width: 20, height: 20, borderRadius: 6, background: C.cta, color: C.onCta, fontSize: 15, lineHeight: 1 }}>+</span>
           Sign Up New Driver
         </button>
       </>}>
@@ -76,9 +76,9 @@ export default function SwitchDriverModal({ drivers = [], activeDriver, activeLa
               }}>
               <div style={{
                 width: 42, height: 42, flex: "none", borderRadius: 10, overflow: "hidden",
-                background: d.color + "1f", border: `1px solid ${d.color}`,
+                background: d.color,
                 display: "flex", alignItems: "center", justifyContent: "center",
-                fontFamily: FONT.cond, fontWeight: 700, fontSize: 21, color: d.color,
+                fontFamily: FONT.cond, fontWeight: 700, fontSize: 21, color: onColor(d.color),
               }}>{avatars[d.name]
                 ? <img src={avatars[d.name]} alt="" style={{ width: "100%", height: "100%", objectFit: "cover" }} />
                 : (d.number || d.name.slice(0, 2).toUpperCase())}</div>
@@ -96,7 +96,7 @@ export default function SwitchDriverModal({ drivers = [], activeDriver, activeLa
               </div>
               <span style={{
                 width: 9, height: 9, borderRadius: "50%", flex: "none",
-                background: active ? d.color : "#222a39",
+                background: active ? d.color : C.borderStrong,
                 boxShadow: active ? `0 0 9px ${d.color}` : "none",
               }} />
             </button>

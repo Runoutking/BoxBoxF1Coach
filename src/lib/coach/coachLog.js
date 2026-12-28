@@ -15,10 +15,11 @@
 
 import { analyzeLap, rankFindings, reconcile } from "./lapAnalysis.js";
 import { clamp } from "../format.js";
+import { C as UI } from "../ui/tokens.js";
 
 // GRIP's pink is the Front grip trace's colour in TelemetryStudio too, so the
 // card and the trace it points at read as one channel.
-const C = { line: "#2ED573", gear: "#b45bff", brake: "#ff4d5e", ers: "#34c8ff", throttle: "#ffffff", grip: "#ff6ad5" };
+const C = { line: UI.green, gear: UI.purple, brake: UI.red, ers: UI.cyan, throttle: UI.ref, grip: UI.pink };
 const META = {
   LINE:     { abbr: "LN", color: C.line },
   GEAR:     { abbr: "GR", color: C.gear },

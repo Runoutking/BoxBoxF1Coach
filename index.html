@@ -22,51 +22,51 @@
     <link rel="stylesheet" href="/fonts/fonts.css" />
     <style>
       /* ─── COCKPIT DESIGN TOKENS ───────────────────────────────────────────
-         These :root values are the DEFAULT skin — the original committed dark
-         navy/blue palette. Team skins (src/lib/ui/skins.js) override a subset of
-         these custom properties on <html> at runtime; anything a skin doesn't set
-         falls back to the value here, so the Default skin === this palette exactly.
-         Screens read the same tokens via src/lib/ui/tokens.js (the var()-backed
-         `C` object). Data-semantic colours (reference purple, driven cyan, sector
-         + delta + telemetry-channel colours) are fixed literals in tokens.js and
-         are never skinned. */
+         These :root values are the DEFAULT team in DARK mode. skins.js writes the
+         chosen team and mode onto <html> as inline custom properties, which win
+         over these. Screens read the same tokens via src/lib/ui/tokens.js (the
+         var()-backed `C` object). Data colours (reference purple, driven cyan,
+         sector, delta and trace-channel colours) differ by mode but never by
+         team. */
       :root {
-        /* Surfaces (skinnable) */
-        --bg:             #0b0e14;  /* app background */
-        --glow:           #131a2b;  /* radial glow behind the body content */
-        --surface:        #11151d;  /* primary card */
-        --inset:          #0d1119;  /* inset / well / nested tile */
-        --elevated:       #16243f;  /* active / selected (accent-tinted) */
-        --modal:          #0e121b;  /* overlay cards */
+        /* The dark defaults from src/lib/ui/palette.js, painted until main.jsx
+           applies the saved team and mode. Only what the page itself or the crash
+           panel needs: every token also carries its own fallback. */
+        --bg:              #0b0e14;
+        --glow:            #131a2b;
+        --surface:         #11151d;
+        --inset:           #0d1119;
+        --elevated:        #16243f;
+        --modal:           #0e121b;
+        --line:            #2a3242;
+        --border-input:    #2f384b;
+        --border-strong:   #3a445b;
+        --border-modal:    #333b4d;
+        --ctl:             #858C9B;
+        --track:           rgba(255,255,255,.25);
+        --text:            #ffffff;
+        --text-hi:         #e8ecf5;
+        --text-body:       #d6dbe8;
+        --text-body2:      #cfd6e6;
+        --text-mid:        #b9c1cf;
+        --text-muted:      #aab2c2;
+        --text-dim:        #9aa3b5;
+        --text-faint:      #8f98ab;
+        --text-faintest:   #6b7488;
+        --scroll:          #3a4559;
 
-        /* Borders (skinnable) */
-        --line:           #1c2230;  /* hairline card border */
-        --border-input:   #232a3a;
-        --border-strong:  #2b3346;
-        --border-modal:   #262c3a;  /* floating nav / switcher bar */
-
-        /* Text (fixed — neutral tones read the same across every skin) */
-        --text:           #ffffff;
-        --text-dim:       #d6dbe8;
-        --text-mid:       #aeb6c6;
-        --text-muted:     #8b94a8;
-        --text-faint:     #6b7488;
-        --text-faintest:  #5b6478;
-
-        /* Brand accent (skinnable) */
-        --accent:         #3671C6;  /* brand blue — CTAs, active nav, accent bars */
-        --on-accent:      #ffffff;  /* foreground on top of --accent fills */
-        --accent-glow:    rgba(54,113,198,.33);
-        --accent-0d:      rgba(54,113,198,.05);
-        --accent-1f:      rgba(54,113,198,.12);
-        --accent-33:      rgba(54,113,198,.20);
-        --accent-44:      rgba(54,113,198,.27);
-        --accent-55:      rgba(54,113,198,.33);
-        --secondary:      #b45bff;  /* reference / coach purple */
+        /* Team colours (skins.js, TEAM_COLORS) */
+        --cta:             #3671C6;
+        --on-cta:          #ffffff;
+        --mark:            #5C95E6;
+        --edge:            #5C95E6;
+        --ink:             #8DB8F5;
+        --accent:          #3671C6;
+        --on-accent:       #ffffff;
 
         /* Dashboard hero treatment (skinnable; Default keeps today's soft look) */
-        --hero-border:    #1c2230;
-        --pb-border:      #2c2150;  /* personal-best highlighted row */
+        --hero-border:    #2a3242;
+        --pb-border:      #3d2e6b;  /* personal-best highlighted row */
         --num-italic:     normal;   /* italicised race numerals for some liveries */
         --r-lg:           16px;     /* radius scale — team skins flatten to 8px */
         --r-md:           14px;
@@ -148,7 +148,7 @@
 
       * { box-sizing: border-box; }
       /* Smooth reskin: fade colour changes ONLY while a skin swap is in flight —
-         applySkin (src/lib/ui/skins.js) holds .reskin on <html> for ~240 ms.
+         applyTheme (src/lib/ui/skins.js) holds .reskin on <html> for ~240 ms.
          Scoped, not universal: an always-on `*` transition would also animate
          every live data-driven colour change (deltas, gauges, 30 Hz telemetry
          readouts) and make the style engine track transitions on the whole tree.
@@ -175,17 +175,30 @@
         text-size-adjust: 100%;
       }
 
+      /* ─── Slider (components/ui/controls.jsx) ───────────────────────────────
+         The input is transparent and sits over the drawn track, so only the
+         thumb is styled here: pseudo-elements can't be reached inline. */
+      input[type="range"].f1-range { -webkit-appearance: none; appearance: none; background: transparent; }
+      input[type="range"].f1-range::-webkit-slider-thumb {
+        -webkit-appearance: none; width: 24px; height: 24px; border-radius: 50%;
+        background: var(--mark); border: 3px solid var(--surface); box-shadow: 0 0 0 2px var(--edge);
+      }
+      button:focus-visible, a:focus-visible, input:focus-visible, select:focus-visible {
+        outline: 3px solid var(--text); outline-offset: 2px;
+      }
+      .f1-field::placeholder { color: var(--text-muted); opacity: 1; }
+
       /* ─── Animations (from the handoff) ─────────────────────────────────── */
       @keyframes blink { 0%,60%{opacity:1} 61%,100%{opacity:.25} }
       @keyframes sweep { from{transform:translateX(-100%)} to{transform:translateX(300%)} }
       @keyframes coachPulse { 0%,100%{opacity:.3;transform:translateY(0)} 50%{opacity:1;transform:translateY(-2px)} }
 
       /* ─── Thin custom scrollbars ────────────────────────────────────────── */
-      * { scrollbar-width: thin; scrollbar-color: #2a3346 transparent; }
+      * { scrollbar-width: thin; scrollbar-color: var(--scroll) transparent; }
       ::-webkit-scrollbar { width: 8px; height: 8px; }
       ::-webkit-scrollbar-track { background: transparent; }
-      ::-webkit-scrollbar-thumb { background: #2a3346; border-radius: 6px; border: 2px solid transparent; background-clip: padding-box; }
-      ::-webkit-scrollbar-thumb:hover { background: #3a4761; background-clip: padding-box; }
+      ::-webkit-scrollbar-thumb { background: var(--scroll); border-radius: 6px; border: 2px solid transparent; background-clip: padding-box; }
+      ::-webkit-scrollbar-thumb:hover { background: var(--ctl); background-clip: padding-box; }
       ::-webkit-scrollbar-corner { background: transparent; }
     </style>
   </head>

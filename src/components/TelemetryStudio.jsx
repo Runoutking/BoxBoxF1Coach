@@ -22,7 +22,7 @@
 // distances and strategy zones are supplied by BoxBoxApp's existing engine.
 
 import { useState, useRef, useMemo } from "react";
-import { C, FONT } from "../lib/ui/tokens.js";
+import { C, FONT, alpha } from "../lib/ui/tokens.js";
 import { toSpeed, speedUnitLabel, toTemp, tempUnitLabel, clamp } from "../lib/format.js";
 import { ERS_MODES } from "../lib/coach/config.js";
 import { cornerLabel } from "../lib/cornerData.js";
@@ -108,7 +108,7 @@ const fmtDt = (v) => (typeof v === "number" && Number.isFinite(v)
 const fmtLim = (v) => (typeof v === "number" && Number.isFinite(v) ? `${Math.round(v * 100)}%` : "—");
 // The Front grip channel's colour — the Coach Log's GRIP card uses the same pink
 // (lib/coach/coachLog.js), so the card and the trace it points at read as one.
-const GRIP_COLOR = "#ff6ad5";
+const GRIP_COLOR = C.pink;
 
 // The driven lap's samples with a `delta` channel: seconds behind (+) or ahead (−)
 // of the reference at the same lap distance — the running gap, i.e. MoTeC's time
@@ -129,8 +129,10 @@ function withDelta(comp, ref, compLapTime, refLapTime) {
 const cardStyle = { background: C.surface, border: `1px solid ${C.line}`, borderRadius: 12 };
 const panelStyle = { minHeight: 0, position: "relative", background: C.inset, border: `1px solid ${C.line}`, borderRadius: 9, overflow: "hidden" };
 const svgStyle = { position: "absolute", inset: 0, width: "100%", height: "100%" };
-const labelStyle = (color) => ({ position: "absolute", top: 7, left: 10, fontSize: 9, letterSpacing: 1, color, textTransform: "uppercase", zIndex: 2 });
-const valStyle = (color, size = 12) => ({ fontFamily: FONT.mono, fontSize: size, fontWeight: 800, color });
+// A halo in the panel colour, so a trace running behind a label or figure never strikes it out.
+const halo = Array(4).fill(`0 0 3px ${C.inset}`).join(", ");
+const labelStyle = (color) => ({ textShadow: halo, position: "absolute", top: 7, left: 10, fontSize: 9, letterSpacing: 1, color, textTransform: "uppercase", zIndex: 2 });
+const valStyle = (color, size = 12) => ({ textShadow: halo, fontFamily: FONT.mono, fontSize: size, fontWeight: 800, color });
 
 // ─── Panel registry ──────────────────────────────────────────────────────────
 // One entry per stacked trace panel. `channels` drive both path building and
@@ -161,15 +163,15 @@ const PANELS = [
     ],
   },
   {
-    id: "inputs", flex: 1.35, chip: { label: "Thr/Brk", color: "#ffffff" },
+    id: "inputs", flex: 1.35, chip: { label: "Thr/Brk", color: C.ref },
     labelColor: C.textMuted,
     labelContent: () => (<>Throttle <span style={{ color: C.textBody2 }}>/</span> Brake</>),
     channels: [
-      { key: "throttle", min: 0, max: 100, area: true, areaFill: "#ffffff12", stroke: "#ffffff", width: 2, join: true, refStroke: "#ffffff", refOpacity: 0.5 },
-      { key: "brake", min: 0, max: 100, area: true, areaFill: "#ff4d5e14", stroke: C.red, width: 2, join: true, refStroke: C.red, refOpacity: 0.5 },
+      { key: "throttle", min: 0, max: 100, area: true, areaFill: alpha(C.ref, 7), stroke: C.ref, width: 2, join: true, refStroke: C.ref, refOpacity: 0.5 },
+      { key: "brake", min: 0, max: 100, area: true, areaFill: alpha(C.red, 8), stroke: C.red, width: 2, join: true, refStroke: C.red, refOpacity: 0.5 },
     ],
     values: [
-      { color: "#fff", fmt: (s) => `${r0(s?.throttle)}%` },
+      { color: C.ref, fmt: (s) => `${r0(s?.throttle)}%` },
       { color: C.red, fmt: (s) => `${r0(s?.brake)}%` },
     ],
   },
@@ -178,7 +180,7 @@ const PANELS = [
     labelColor: C.teal,
     labelContent: (ctx) => <>Speed · {ctx.uLabel}</>,
     channels: [
-      { key: "speed", min: 0, maxKey: "maxSpeed", area: true, areaFill: "#2dd4bf14", stroke: C.teal, width: 2.2, join: true, refStroke: C.textDim },
+      { key: "speed", min: 0, maxKey: "maxSpeed", area: true, areaFill: alpha(C.teal, 8), stroke: C.teal, width: 2.2, join: true, refStroke: C.textDim },
     ],
     values: [
       { color: C.teal, size: 14, fmt: (s, ctx) => toSpeed(s?.speed, ctx.units) },
@@ -233,7 +235,7 @@ const PANELS = [
     labelContent: () => (<>ERS Mode <span style={{ color: C.red }}>/</span> Used · SOC</>),
     channels: [
       { key: "ersMode", min: 0, max: 3, step: true, stroke: C.red, width: 2, refStroke: C.red, refOpacity: 0.5 },
-      { key: "ersSpent", min: 0, maxKey: "maxErs", area: true, areaFill: "#FFD43B14", stroke: C.ersYellow, width: 2, join: true, refStroke: C.ersYellow, refOpacity: 0.5 },
+      { key: "ersSpent", min: 0, maxKey: "maxErs", area: true, areaFill: alpha(C.ersYellow, 8), stroke: C.ersYellow, width: 2, join: true, refStroke: C.ersYellow, refOpacity: 0.5 },
     ],
     values: [
       { color: C.red, fmt: (s) => (s ? ersName(s.ersMode) : "—") },
@@ -283,11 +285,11 @@ function TracePanel({ panel, chPaths, dS, rS, hasRef, ctx, noData }) {
       </div>
       {noData && (
         <div style={{ position: "absolute", inset: 0, display: "flex", alignItems: "center", justifyContent: "center",
-          fontSize: 10, color: C.textFaintest, zIndex: 1 }}>{panel.noDataHint}</div>
+          fontSize: 10, color: C.textDim, zIndex: 1 }}>{panel.noDataHint}</div>
       )}
       <svg viewBox={`0 0 ${W} ${VH}`} preserveAspectRatio="none" style={svgStyle}>
         {panel.midline && (
-          <line x1={0} y1={VH / 2} x2={W} y2={VH / 2} stroke="#3b4458" strokeWidth={1} strokeDasharray="4 4" vectorEffect="non-scaling-stroke" />
+          <line x1={0} y1={VH / 2} x2={W} y2={VH / 2} stroke={C.borderStrong} strokeWidth={1} strokeDasharray="4 4" vectorEffect="non-scaling-stroke" />
         )}
         {panel.channels.map((ch, i) => (ch.area
           ? <path key={`a${i}`} d={chPaths[i].main.area} fill={ch.areaFill} />
@@ -322,21 +324,21 @@ function SectorButton({ name, left, zoomed, onClick, slim = false }) {
       onMouseLeave={() => setHover(false)}
       title={zoomed ? "Back to full lap" : `Zoom to ${name}`}
       style={{
-        position: "absolute", top: slim ? 0 : 6, left, transform: "translateX(-50%)", zIndex: 5,
+        position: "absolute", top: 0, left, transform: "translateX(-50%)", zIndex: 5,
         cursor: "pointer", appearance: "none", outline: "none",
-        ...(slim && { minHeight: 0, height: 18 }),
-        fontFamily: FONT.mono, fontSize: slim ? 10 : 13, fontWeight: 800, letterSpacing: 1, lineHeight: 1,
-        color: zoomed ? "#fff" : hover ? C.textHi : C.textBody,
+        ...(slim ? { minHeight: 0, height: 18 } : { height: 24 }),
+        fontFamily: FONT.mono, fontSize: slim ? 10 : 12, fontWeight: 800, letterSpacing: 1, lineHeight: 1,
+        color: zoomed ? C.onCta : hover ? C.textHi : C.textBody,
         background: zoomed
-          ? "linear-gradient(180deg, #4885e0 0%, #3671C6 100%)"
+          ? C.cta
           : hover
-            ? "linear-gradient(180deg, #232c3e 0%, #1a2130 100%)"
-            : "linear-gradient(180deg, #1a2130 0%, #141922 100%)",
-        border: `1px solid ${zoomed ? C.blue : hover ? "#3d4864" : C.borderStrong}`,
-        padding: slim ? "0 9px" : "7px 15px", borderRadius: slim ? 5 : 7,
+            ? C.elevated
+            : C.surface,
+        border: `1px solid ${zoomed ? C.rim : hover ? C.ctl : C.borderStrong}`,
+        padding: slim ? "0 9px" : "0 15px", borderRadius: slim ? 5 : 7,
         boxShadow: zoomed
-          ? "0 2px 8px rgba(54,113,198,.5), inset 0 1px 0 rgba(255,255,255,.25)"
-          : "0 2px 5px rgba(0,0,0,.5), inset 0 1px 0 rgba(255,255,255,.06)",
+          ? "0 2px 8px rgba(0,0,0,.3)"
+          : "0 1px 4px rgba(0,0,0,.25)",
         transition: "background .12s, border-color .12s, box-shadow .12s, color .12s",
       }}>{name}</button>
   );
@@ -356,7 +358,7 @@ export default function TelemetryStudio({
   const [zoomSector, setZoomSector] = useState(null); // null = full lap | 0 | 1 | 2
   const [hoverF, setHoverF] = useState(null);         // 0–1 across the visible window, null = not hovering
   const stackRef = useRef(null);
-  const { phone } = useViewport();
+  const { phone, coarse } = useViewport();
 
   const setPlaying = (v) => onSetPlaying?.(typeof v === "function" ? v(playing) : v);
 
@@ -580,7 +582,7 @@ export default function TelemetryStudio({
   if (!hasData) {
     return (
       <div style={{ flex: 1, minHeight: 0, ...cardStyle, display: "flex", alignItems: "center", justifyContent: "center",
-        color: C.textFaintest, fontSize: 12, textAlign: "center", padding: 24, lineHeight: 1.6 }}>
+        color: C.textDim, fontSize: 12, textAlign: "center", padding: 24, lineHeight: 1.6 }}>
         Pick a driven + reference lap above to see the trace overlay.
       </div>
     );
@@ -618,12 +620,12 @@ export default function TelemetryStudio({
                     // tap floor: with no pill around it the chip is a line of text,
                     // and 44px of it is a third of a trace panel's worth of screen.
                     ? { flex: "0 1 auto", minWidth: 0, background: "none", border: "none", minHeight: 0, height: 20 }
-                    : { background: C.inset, border: `1px solid ${on ? pn.chip.color + "55" : C.line}` }),
+                    : { background: C.inset, border: `1px solid ${on ? alpha(pn.chip.color, 33) : C.line}` }),
                   cursor: onToggleTrace ? "pointer" : "default", fontFamily: FONT.ui,
                   fontSize: 9, fontWeight: 700, whiteSpace: "nowrap",
                   letterSpacing: phone ? 0.4 : 1, textTransform: "uppercase", color: on ? C.textBody : C.textDim, opacity: on ? 1 : 0.45 }}>
                 <span style={{ width: phone ? 6 : 7, height: phone ? 6 : 7, borderRadius: "50%", flex: "none",
-                  background: on ? pn.chip.color : "#5a6478" }} />
+                  background: on ? pn.chip.color : C.textFaint }} />
                 {pn.chip.label}
               </button>
             );
@@ -632,29 +634,30 @@ export default function TelemetryStudio({
           {zoomSector != null && !phone && (
             <button onClick={() => zoomTo(null)} title="Zoom back out to the whole lap"
               style={{ marginLeft: "auto", display: "flex", alignItems: "center", gap: 5, padding: "3px 9px", borderRadius: 999,
-                background: C.blue, border: `1px solid ${C.blue}`, cursor: "pointer", fontFamily: FONT.ui, fontSize: 9,
-                fontWeight: 800, letterSpacing: 1, textTransform: "uppercase", color: "#fff" }}>
+                background: C.cta, border: `1px solid ${C.rim}`, cursor: "pointer", fontFamily: FONT.ui, fontSize: 9,
+                fontWeight: 800, letterSpacing: 1, textTransform: "uppercase", color: C.onCta }}>
               Full lap
             </button>
           )}
         </div>
-        {/* S1/S2/S3 zoom buttons. On a phone they get their own 18px strip ABOVE
-            the stack: a panel is only ~60px tall there, so a button parked on top
-            of the first one hides most of a trace. Still absolutely positioned by
+        {/* S1/S2/S3 zoom buttons, in their own strip ABOVE the stack: parked on top
+            of the first panel they hid its label, and on a phone (where a panel is
+            only ~60px tall and the strip is 18px) most of its trace. Still absolutely positioned by
             the same sector fraction, and the strip is exactly as wide as the stack
             below it, so each one still points at its sector. */}
-        {phone && (
-          <div style={{ flex: "none", position: "relative", height: 18, marginBottom: 2 }}>
+        {sectorButtons.length > 0 && (
+          <div style={{ flex: "none", position: "relative", marginBottom: phone ? 2 : 6,
+            height: phone ? 18 : coarse ? 44 : 24 }}>
             {sectorButtons}
             {/* Zoomed out shares the strip rather than adding a row of its own —
                 on the chip line above it wrapped, and a whole 44px tap-height row
                 to leave a zoom costs more than the zoom shows. */}
-            {zoomSector != null && (
+            {phone && zoomSector != null && (
               <button onClick={() => zoomTo(null)} title="Zoom back out to the whole lap"
                 style={{ position: "absolute", top: 0, right: 0, height: 18, minHeight: 0, padding: "0 8px",
-                  borderRadius: 5, background: C.blue, border: `1px solid ${C.blue}`, cursor: "pointer",
+                  borderRadius: 5, background: C.cta, border: `1px solid ${C.rim}`, cursor: "pointer",
                   fontFamily: FONT.ui, fontSize: 9, fontWeight: 800, letterSpacing: 0.6,
-                  textTransform: "uppercase", color: "#fff", whiteSpace: "nowrap" }}>
+                  textTransform: "uppercase", color: C.onCta, whiteSpace: "nowrap" }}>
                 Full lap
               </button>
             )}
@@ -685,11 +688,10 @@ export default function TelemetryStudio({
             const wf = toWindowF(f);
             if (!(wf > 0.001 && wf < 0.999)) return null;
             return (
-              <div key={`b-${i}`} style={{ position: "absolute", top: 0, bottom: 0, left: `${wf * 100}%`, width: 0, borderLeft: "1px dashed #4a5470", zIndex: 3, pointerEvents: "none" }} />
+              <div key={`b-${i}`} style={{ position: "absolute", top: 0, bottom: 0, left: `${wf * 100}%`, width: 0, borderLeft: `1px dashed ${C.ctl}`, zIndex: 3, pointerEvents: "none" }} />
             );
           })}
-          {!phone && sectorButtons}
-          <div style={{ position: "absolute", top: 0, bottom: 0, left: cursorPct, width: 1, background: "#ffffff55", zIndex: 4, pointerEvents: "none" }} />
+          <div style={{ position: "absolute", top: 0, bottom: 0, left: cursorPct, width: 1, background: C.cursor, zIndex: 4, pointerEvents: "none" }} />
 
           {/* Hover guide + its position chip — cyan so it never reads as the
               white playback cursor. The chip flips its anchor near the edges
@@ -700,7 +702,7 @@ export default function TelemetryStudio({
                 borderLeft: `1px dashed ${C.cyan}`, zIndex: 5, pointerEvents: "none" }} />
               <div style={{ position: "absolute", bottom: 4, left: `${hoverF * 100}%`, zIndex: 6, pointerEvents: "none",
                 transform: `translateX(${hoverF < 0.07 ? 0 : hoverF > 0.93 ? -100 : -50}%)`,
-                background: "#0f1420ee", border: `1px solid ${C.cyan}55`, borderRadius: 6, padding: "3px 7px",
+                background: C.pop, border: `1px solid ${alpha(C.cyan, 33)}`, borderRadius: 6, padding: "3px 7px",
                 fontFamily: FONT.mono, fontSize: 9, fontWeight: 700, color: C.cyan, whiteSpace: "nowrap" }}>
                 {atCorner ? `${nearCorner.name} · ` : ""}{Math.round(readDist)} m
               </div>

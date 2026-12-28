@@ -83,7 +83,7 @@ export default function LeaderboardCard({ laps = [], driver, preferSlug = null, 
               color: e.pos === 1 ? C.purple : C.textDim,
             }}>{e.pos}</span>
             <span style={{
-              fontSize: 12, color: e.isYou ? "#fff" : C.textMid,
+              fontSize: 12, color: e.isYou ? C.text : C.textMid,
               overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap",
             }}>{e.displayName}</span>
             <span style={{

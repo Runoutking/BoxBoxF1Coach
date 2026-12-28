@@ -96,9 +96,9 @@ export function CrashPanel({ title, detail, error, actions, fullScreen }) {
           <div style={{ display: "flex", gap: 10, marginTop: 16, flexWrap: "wrap" }}>
             {actions.map((a) => (
               <button key={a.label} onClick={a.onClick} style={{
-                background: a.primary ? C.accent : "transparent",
-                color: a.primary ? C.onAccent : C.textBody,
-                border: `1px solid ${a.primary ? C.accent : C.borderStrong}`,
+                background: a.primary ? C.cta : "transparent",
+                color: a.primary ? C.onCta : C.textBody,
+                border: `1px solid ${a.primary ? C.rim : C.borderStrong}`,
                 borderRadius: 8, padding: "9px 16px", cursor: "pointer",
                 fontFamily: FONT.ui, fontSize: 13, fontWeight: 600,
               }}>{a.label}</button>

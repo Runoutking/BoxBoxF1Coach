@@ -63,11 +63,11 @@ export default function PublishLapModal({ lap, driver, busy, result, onConfirm, 
         {elig.ok && !result && (
           <>
             <Row label="Lap">
-              <span style={{ fontFamily: FONT.mono, fontSize: 17, fontWeight: 800, color: "#fff" }}>
+              <span style={{ fontFamily: FONT.mono, fontSize: 17, fontWeight: 800, color: C.text }}>
                 {formatLapTime(lap.lapTime, 3)}
               </span>
               {compound && (
-                <span style={{ marginLeft: 10, fontSize: 11, color: wet ? "#7fb4e8" : C.textFaint }}>
+                <span style={{ marginLeft: 10, fontSize: 11, color: wet ? C.info : C.textFaint }}>
                   {compound}
                 </span>
               )}

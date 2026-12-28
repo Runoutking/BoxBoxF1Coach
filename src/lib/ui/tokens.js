@@ -5,74 +5,113 @@
 // re-typing colours in five files. index.html mirrors the structural subset as
 // CSS variables for any leftover var()-based markup.
 //
-// ── Team skins ──────────────────────────────────────────────────────────────
-// The *skinnable* tokens below resolve to `var(--token, <default hex>)` rather
-// than a literal. The fallback keeps today's look when no skin is applied; when a
-// team skin sets those custom properties on <html> (see ./skins.js applySkin),
-// every screen that reads C recolours live — no per-component edits. The brand
-// blue maps to `--accent`, so nav pills / CTAs / accent bars follow the skin.
+// ── Teams and modes ─────────────────────────────────────────────────────────
+// Every token resolves to `var(--token, <dark default>)` rather than a literal.
+// applyTheme (./skins.js) writes the active team + light/dark values onto <html>,
+// so every screen that reads C recolours live, with no per-component edits. The
+// values themselves live in ./palette.js.
 //
-// Data-semantic colours (reference / driven / sectors / delta / telemetry
-// channels) are intentionally FIXED literals — they must read the same in every
-// context and must never be reskinned.
+// Because they are var() strings they can NOT take a hex alpha suffix
+// (`${C.red}44` is broken CSS) — use `alpha(C.red, 27)` — and they mean nothing
+// to a canvas or three.js, which must be given a literal.
+//
+// Which team colour to use:
+//   cta / onCta / rim   a filled button: the EXACT team colour, its text, its edge
+//   mark / edge         a slider or switch fill, and an outline that must be seen
+//   ink                 accent-coloured TEXT (a shade that is readable as text)
+//   accent (= blue)     decorative bars and borders
+
+import { DARK, SCENE_KEYS, onColor } from "./palette.js";
+
+export { onColor };
+
+const t = (key) => `var(--${key}, ${DARK[key]})`;
 
 export const C = {
-  // Surfaces (skinnable)
-  bg:          "var(--bg, #0b0e14)",  // app background
-  bgRadial:    "radial-gradient(140% 100% at 80% -10%, var(--glow, #131a2b) 0%, var(--bg, #0b0e14) 55%)",
-  surface:     "var(--surface, #11151d)",  // primary card
-  inset:       "var(--inset, #0d1119)",  // nested tile / well / input
-  modal:       "var(--modal, #0e121b)",  // overlay cards
-  elevated:    "var(--elevated, #16243f)",  // active / selected (accent-tinted)
+  // Surfaces
+  bg:          t("bg"),
+  bgRadial:    `radial-gradient(140% 100% at 80% -10%, ${t("glow")} 0%, ${t("bg")} 55%)`,
+  surface:     t("surface"),   // primary card
+  inset:       t("inset"),     // nested tile / well / input
+  modal:       t("modal"),     // overlay cards
+  elevated:    t("elevated"),  // active / selected (accent-tinted)
 
-  // Borders (skinnable)
-  line:        "var(--line, #1c2230)",  // hairline card border
-  borderInput: "var(--border-input, #232a3a)",
-  borderStrong:"var(--border-strong, #2b3346)",
-  borderModal: "var(--border-modal, #262c3a)",
+  // Borders
+  line:        t("line"),      // hairline card border
+  borderInput: t("border-input"),
+  borderStrong:t("border-strong"),
+  borderModal: t("border-modal"),
+  ctl:         t("ctl"),       // outline of a control
+  track:       t("track"),     // empty part of a bar or slider
 
-  // Brand accent (skinnable) — CTAs, active nav, accent bars. `blue` is the legacy
-  // name kept so existing references pick up the skin automatically; `accent` is a
-  // clearer alias for new code.
-  blue:        "var(--accent, #3671C6)",
+  // Team colours
+  cta:         "var(--cta, #3671C6)",
+  onCta:       "var(--on-cta, #ffffff)",
+  rim:         "var(--rim, #3671C6)",
+  mark:        "var(--mark, #5C95E6)",
+  edge:        "var(--edge, #5C95E6)",
+  ink:         "var(--ink, #8DB8F5)",
+  blue:        "var(--accent, #3671C6)",   // legacy name for `accent`
   accent:      "var(--accent, #3671C6)",
   onAccent:    "var(--on-accent, #ffffff)",
-  // Accent at fixed alphas — reuse these instead of concatenating a hex suffix
-  // onto `blue` (which is now a var() string and can't take a `${blue}44` alpha).
   accentGlow:  "var(--accent-glow, rgba(54,113,198,.33))",
   accent0d:    "var(--accent-0d, rgba(54,113,198,.05))",
   accent1f:    "var(--accent-1f, rgba(54,113,198,.12))",
   accent33:    "var(--accent-33, rgba(54,113,198,.20))",
   accent44:    "var(--accent-44, rgba(54,113,198,.27))",
   accent55:    "var(--accent-55, rgba(54,113,198,.33))",
-  // Skin-tinted decorative dots (voice-engine picker). accent1/accent2 are the skin's
-  // primary + secondary brand colours (e.g. Ferrari red/yellow, Mercedes teal/silver).
-  // Deliberately NOT the global --accent so the Default skin (which sets no --accent-1/2)
-  // falls back to the original purple/cyan pair.
-  accent1:     "var(--accent-1, #b45bff)",
-  accent2:     "var(--accent-2, #34c8ff)",
 
-  // Data-semantic accents (FIXED — never skinned)
-  purple:      "#b45bff",  // reference lap, gear, ideal lap, Coach
-  cyan:        "#34c8ff",  // driven lap
-  teal:        "#2dd4bf",  // speed metric
-  yellow:      "#FFC400",  // best lap times, gains
-  ersYellow:   "#FFD43B",  // ERS battery / used
-  red:         "#ff4d5e",  // brake / alert / ERS mode
-  liveRed:     "#e2483a",  // live session dot
-  green:       "#2ED573",  // status dots, gains
-  orange:      "#FF8A3D",  // throttle channel (coach log)
+  // Data colours — the same for every team, one shade per mode
+  purple:      t("purple"),    // reference lap, gear, ideal lap, Coach
+  cyan:        t("cyan"),      // driven lap
+  teal:        t("teal"),      // speed metric
+  yellow:      t("yellow"),    // best lap times, gains, warnings
+  ersYellow:   t("ersYellow"), // ERS battery / used
+  red:         t("red"),       // brake / alert / ERS mode
+  liveRed:     t("liveRed"),   // live session dot
+  green:       t("green"),     // status dots, gains
+  orange:      t("orange"),    // throttle channel (coach log)
+  pink:        t("pink"),      // front-grip channel
+  ref:         t("ref"),       // reference lap / throttle: white on dark, black on light
+  onData:      t("on-data"),   // text on a solid data-colour fill
 
-  // Text (FIXED — neutral text tones read the same across every skin)
-  text:        "#ffffff",
-  textHi:      "#e8ecf5",
-  textBody:    "#d6dbe8",
-  textBody2:   "#cfd6e6",
-  textMid:     "#aeb6c6",
-  textMuted:   "#8b94a8",
-  textDim:     "#6b7488",
-  textFaint:   "#5b6478",
-  textFaintest:"#3a4252",
+  // Tinted panels, per meaning
+  purpleHi: t("purple-hi"), purpleBg: t("purple-bg"), purpleLine: t("purple-line"),
+  redHi:    t("red-hi"),    redBg:    t("red-bg"),    redLine:    t("red-line"),
+  yellowBg: t("yellow-bg"), yellowLine: t("yellow-line"),
+  orangeBg: t("orange-bg"), orangeLine: t("orange-line"),
+  greenBg:  t("green-bg"),  greenLine:  t("green-line"),
+  info:     t("info"),      infoBg:   t("info-bg"),   infoLine:   t("info-line"),
+
+  // Overlays
+  pop: t("pop"), glass: t("glass"), veil: t("veil"), veilOn: t("veil-on"), cursor: t("cursor"),
+
+  // Text
+  text:        t("text"),
+  textHi:      t("text-hi"),
+  textBody:    t("text-body"),
+  textBody2:   t("text-body2"),
+  textMid:     t("text-mid"),
+  textMuted:   t("text-muted"),
+  textDim:     t("text-dim"),
+  textFaint:   t("text-faint"),
+  textFaintest:t("text-faintest"),
+};
+
+// `color` at `pct` percent opacity. Takes a var() token, which a hex suffix can't.
+export const alpha = (color, pct) => `color-mix(in srgb, ${color} ${pct}%, transparent)`;
+
+// A fixed data colour (a tyre compound) used as TEXT. The compounds are the sport's
+// own colours, the same in both modes, and yellow or white text can't be read on
+// white: light mode pulls them toward the text colour, dark leaves them alone.
+export const dataInk = (color) => `color-mix(in srgb, ${color} var(--data-ink, 100%), var(--text, #ffffff))`;
+
+// Spread onto a subtree that is a dark SCENE whatever the mode (the T-Cam and 3D
+// views, drawn on a canvas in literal colours), so the controls laid over it use
+// the dark palette with it.
+export const DARK_SCENE = {
+  ...Object.fromEntries(SCENE_KEYS.map((k) => [`--${k}`, DARK[k] ? `var(--scene-${k}, ${DARK[k]})` : `var(--scene-${k})`])),
+  color: DARK.text, colorScheme: "dark",
 };
 
 // Driver livery swatches offered at sign-up (handoff signupColors).

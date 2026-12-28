@@ -149,7 +149,7 @@ export default function LeaderboardScreen({
         <div style={{ flex: "1 1 260px", minWidth: "min(200px, var(--col-min))", display: "flex", flexDirection: "column", gap: phone ? 2 : 5 }}>
           <label style={phone ? eyebrowPhone : eyebrow}>Circuit</label>
           <div style={{ position: "relative" }}>
-            <select value={slug} onChange={(e) => setSlug(e.target.value)} style={selectStyle("#ffffff", phone)}>
+            <select value={slug} onChange={(e) => setSlug(e.target.value)} style={selectStyle(C.text, phone)}>
               {/* In calendar order, not alphabetical — the driver is looking for
                   "the next one" far more often than for a name. */}
               {TRACK_SLUGS.map((s) => <option key={s} value={s}>{trackDisplayName(s)}</option>)}
@@ -161,7 +161,7 @@ export default function LeaderboardScreen({
         <div style={{ flex: "1 1 200px", minWidth: phone ? 0 : 180, display: "flex", flexDirection: "column", gap: phone ? 2 : 5 }}>
           <label style={phone ? eyebrowPhone : eyebrow}>Session</label>
           <div style={{ position: "relative" }}>
-            <select value={session} onChange={(e) => setSession(e.target.value)} style={selectStyle("#ffffff", phone)}>
+            <select value={session} onChange={(e) => setSession(e.target.value)} style={selectStyle(C.text, phone)}>
               {SESSION_TOKENS.map((s) => <option key={s} value={s}>{SESSION_LABELS[s]}</option>)}
             </select>
             <span style={phone ? caretPhone : caret}>▾</span>
@@ -180,7 +180,7 @@ export default function LeaderboardScreen({
                   fontSize: 11, fontWeight: 700, letterSpacing: 0.5,
                   border: `1px solid ${compoundFilter === c ? C.blue : C.line}`,
                   background: compoundFilter === c ? C.elevated : C.surface,
-                  color: compoundFilter === c ? "#fff" : C.textMid,
+                  color: compoundFilter === c ? C.text : C.textMid,
                 }}>{c === "all" ? "All" : (COMPOUND_LABELS[c] || c)}</button>
               ))}
             </div>
@@ -273,7 +273,7 @@ export default function LeaderboardScreen({
 
                 <span style={{ minWidth: 0, display: "flex", alignItems: "center", gap: phone ? 5 : 8 }}>
                   <span style={{
-                    fontSize: phone ? 11 : 13, fontWeight: 700, color: e.isYou ? "#fff" : C.textBody2,
+                    fontSize: phone ? 11 : 13, fontWeight: 700, color: e.isYou ? C.text : C.textBody2,
                     overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap",
                   }}>{e.displayName}</span>
                   {/* The team is dropped on a phone: it and the driver share one
@@ -302,7 +302,7 @@ export default function LeaderboardScreen({
 
                 <span style={{
                   fontFamily: FONT.mono, fontSize: phone ? 13 : 15, fontWeight: 800,
-                  textAlign: "right", color: "#fff", whiteSpace: "nowrap",
+                  textAlign: "right", color: C.text, whiteSpace: "nowrap",
                 }}>{formatLapTime(secOf(e.lapTimeMs), 3)}</span>
 
                 <span style={{
@@ -360,9 +360,9 @@ function UseButton({ entry, blocked, verdict, onUse, phone = false, coarse = fal
         borderRadius: 8, cursor: "pointer",
         fontFamily: FONT.ui, fontSize: phone ? 12 : 10, letterSpacing: 0.8, textTransform: "uppercase",
         fontWeight: 700, whiteSpace: "nowrap",
-        border: `1px solid ${blocked ? "#4a3a12" : C.borderStrong}`,
-        background: blocked ? "rgba(255,145,0,0.08)" : C.surface,
-        color: blocked ? C.orange : "#9aa3b8",
+        border: `1px solid ${blocked ? C.orangeLine : C.borderStrong}`,
+        background: blocked ? C.orangeBg : C.surface,
+        color: blocked ? C.orange : C.textMid,
       }}>
       {/* No room for the words in a 32px column — the tooltip carries them, and a
           blocked entry still declares itself with the warning glyph + colour. */}

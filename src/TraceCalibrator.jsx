@@ -1,5 +1,5 @@
 import { useState, useEffect, useRef, useCallback, memo } from "react";
-import { C, FONT } from "./lib/ui/tokens.js";
+import { C, FONT, dataInk } from "./lib/ui/tokens.js";
 import { clamp } from "./lib/format.js";
 import { TRACKS } from "./lib/trackData.js";
 import { fileSafe, lapTimeLabel, saveJson } from "./lib/lapExport.js";
@@ -329,7 +329,7 @@ function Crosshair({ pos, channels, extracted, imgWidth, imgHeight, applyYCal })
           <rect x={tipX + 6} y={tipY + 6 + i * 18} width={8} height={8} rx={2} fill={ch.color} />
           <text x={tipX + 20} y={tipY + 15 + i * 18}
             fill={C.textMid} fontSize={10} fontFamily={FONT.mono}>
-            {ch.label}: <tspan fill={ch.color} fontWeight="700">{fmtVal(values[ch.id], ch)}</tspan>
+            {ch.label}: <tspan fill={dataInk(ch.color)} fontWeight="700">{fmtVal(values[ch.id], ch)}</tspan>
           </text>
         </g>
       ))}
@@ -723,7 +723,7 @@ export default function TraceCalibrator({ onExit }) {
 
   // ── Render ────────────────────────────────────────────────────────────────
   return (
-    <div style={{ minHeight: "100vh", background: C.bg, color: "#fff",
+    <div style={{ minHeight: "100vh", background: C.bg, color: C.text,
       fontFamily: FONT.ui, display: "flex", flexDirection: "column" }}>
 
       {/* ── Header ── */}
@@ -745,7 +745,7 @@ export default function TraceCalibrator({ onExit }) {
             <div key={s} style={{ display: "flex", alignItems: "center", gap: 2 }}>
               <button onClick={() => imgSrc && setStep(s)} style={{
                 background: step === s ? C.elevated : "transparent",
-                color: i < stepIdx ? C.green : step === s ? "#fff" : C.textFaint,
+                color: i < stepIdx ? C.green : step === s ? C.text : C.textFaint,
                 border: `1px solid ${step === s ? C.blue : "transparent"}`,
                 borderRadius: 7, padding: "5px 11px", fontSize: 10.5, cursor: imgSrc ? "pointer" : "default",
                 fontFamily: FONT.ui, fontWeight: 700, letterSpacing: .5,
@@ -756,7 +756,7 @@ export default function TraceCalibrator({ onExit }) {
         </div>
         {/* Calibration mode indicator */}
         {calMode && (
-          <div style={{ background: "rgba(255,196,0,0.10)", border: `1px solid ${C.yellow}`, borderRadius: 8,
+          <div style={{ background: C.yellowBg, border: `1px solid ${C.yellow}`, borderRadius: 8,
             padding: "6px 13px", fontSize: 11, color: C.yellow, fontWeight: 600, animation: "pulse 1s infinite" }}>
             ✦ {calMode.type === "color"
                 ? `Click the ${calMode.chId} trace to sample its colour`
@@ -877,7 +877,7 @@ export default function TraceCalibrator({ onExit }) {
                   <div key={ch.id} style={{ marginBottom: 12, paddingBottom: 10, borderBottom: `1px solid ${C.line}` }}>
                     <div style={{ display: "flex", alignItems: "center", gap: 6, marginBottom: 4 }}>
                       <div style={{ width: 8, height: 8, borderRadius: 2, background: ch.color }} />
-                      <span style={{ fontSize: 11, fontWeight: 600, color: ch.color }}>{ch.label}</span>
+                      <span style={{ fontSize: 11, fontWeight: 600, color: dataInk(ch.color) }}>{ch.label}</span>
                     </div>
                     {[1, 2].map(pt => (
                       <div key={pt} style={{ display: "flex", gap: 4, marginBottom: 4, alignItems: "center" }}>
@@ -956,7 +956,7 @@ export default function TraceCalibrator({ onExit }) {
                 <SideLabel>Sample count</SideLabel>
                 <input type="range" min={50} max={1000} value={sampleCount}
                   onChange={e => setSampleCount(parseInt(e.target.value))}
-                  style={{ width: "100%", accentColor: C.blue }} />
+                  style={{ width: "100%", accentColor: C.mark }} />
                 <div style={{ color: C.textDim, fontSize: 10, textAlign: "right", fontFamily: FONT.mono }}>{sampleCount} samples</div>
               </div>
 
@@ -987,7 +987,7 @@ export default function TraceCalibrator({ onExit }) {
                     <button key={ch.id} onClick={() => setEditChId(on ? null : ch.id)}
                       style={{
                         background: on ? C.elevated : C.inset,
-                        color: on ? ch.color : C.textMuted,
+                        color: on ? dataInk(ch.color) : C.textMuted,
                         border: `1px solid ${on ? ch.color : C.borderInput}`,
                         borderRadius: 6, padding: "4px 9px", fontSize: 10,
                         cursor: "pointer", fontFamily: FONT.ui, fontWeight: 600,
@@ -997,7 +997,7 @@ export default function TraceCalibrator({ onExit }) {
               </div>
               {editChId ? (
                 <p style={{ color: C.green, fontSize: 10, lineHeight: 1.5, margin: "0 0 10px" }}>
-                  ✎ Click-drag across the <b style={{ color: channels.find(c => c.id === editChId)?.color }}>
+                  ✎ Click-drag across the <b style={{ color: dataInk(channels.find(c => c.id === editChId)?.color || C.text) }}>
                     {channels.find(c => c.id === editChId)?.label}</b> trace on the image to redraw it. Release to stop, then click the channel again to finish.
                 </p>
               ) : (
@@ -1007,7 +1007,7 @@ export default function TraceCalibrator({ onExit }) {
               )}
 
               <button onClick={downloadJson} style={{
-                width: "100%", background: C.green, color: "#04130a", border: "none",
+                width: "100%", background: C.green, color: C.onData, border: "none",
                 borderRadius: 9, padding: "11px", fontSize: 12, fontWeight: 800,
                 cursor: "pointer", letterSpacing: 1, fontFamily: FONT.ui,
               }}>↓ Download JSON</button>
@@ -1035,7 +1035,7 @@ export default function TraceCalibrator({ onExit }) {
         <div style={{ flex: 1, overflow: "auto", background: C.bg, position: "relative" }}>
           {!imgSrc ? (
             <div style={{ display: "flex", alignItems: "center", justifyContent: "center",
-              height: "100%", color: C.textFaintest, fontSize: 13, letterSpacing: 2, fontWeight: 700 }}>
+              height: "100%", color: C.textDim, fontSize: 13, letterSpacing: 2, fontWeight: 700 }}>
               UPLOAD A TRACE IMAGE TO BEGIN
             </div>
           ) : (
@@ -1118,7 +1118,7 @@ export default function TraceCalibrator({ onExit }) {
       <style>{`
         @keyframes pulse { 0%,100%{opacity:1} 50%{opacity:0.6} }
         ::-webkit-scrollbar { width:8px; height:8px; background:transparent }
-        ::-webkit-scrollbar-thumb { background:#2a3346; border-radius:6px }
+        ::-webkit-scrollbar-thumb { background:var(--scroll, #3a4559); border-radius:6px }
       `}</style>
     </div>
   );
@@ -1167,7 +1167,7 @@ function SideSelect({ value, onChange, options, style = {} }) {
 function NavBtn({ onClick, children }) {
   return (
     <button onClick={onClick} style={{
-      width: "100%", marginTop: 14, background: "linear-gradient(135deg,#3671C6,#2a5aa0)", color: "#fff",
+      width: "100%", marginTop: 14, background: C.cta, color: C.onCta,
       border: `1px solid ${C.blue}`, borderRadius: 9, padding: "11px", fontSize: 12,
       fontWeight: 800, cursor: "pointer", letterSpacing: .5, fontFamily: FONT.ui,
     }}>{children}</button>
@@ -1176,7 +1176,7 @@ function NavBtn({ onClick, children }) {
 
 function pickBtn(active) {
   return {
-    background: active ? "rgba(255,196,0,0.12)" : C.inset,
+    background: active ? C.yellowBg : C.inset,
     color: active ? C.yellow : C.textMuted,
     border: `1px solid ${active ? C.yellow : C.borderInput}`,
     borderRadius: 6, padding: "4px 9px", fontSize: 10,

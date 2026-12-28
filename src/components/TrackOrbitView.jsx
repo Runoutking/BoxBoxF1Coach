@@ -17,7 +17,7 @@
 // camera modes carry on working.
 
 import { useRef, useEffect, useState, useCallback } from "react";
-import { FONT } from "../lib/ui/tokens.js";
+import { C, FONT } from "../lib/ui/tokens.js";
 import { clamp } from "../lib/format.js";
 
 const DEG = Math.PI / 180;
@@ -327,14 +327,14 @@ export default function TrackOrbitView({
       {loading && !failed && (
         <div role="status" style={{ position: "absolute", inset: 0, display: "flex", alignItems: "center",
           justifyContent: "center", pointerEvents: "none",
-          fontFamily: FONT.mono, fontSize: 11, letterSpacing: 1, color: "#5b6478" }}>
+          fontFamily: FONT.mono, fontSize: 11, letterSpacing: 1, color: C.textFaint }}>
           Loading 3D view…
         </div>
       )}
       {failed && (
         <div style={{ position: "absolute", inset: 0, display: "flex", alignItems: "center",
           justifyContent: "center", textAlign: "center", padding: 24, lineHeight: 1.6,
-          fontFamily: FONT.mono, fontSize: 11, letterSpacing: 1, color: "#5b6478" }}>
+          fontFamily: FONT.mono, fontSize: 11, letterSpacing: 1, color: C.textFaint }}>
           3D view unavailable — no WebGL on this display.<br />Use Map or T-Cam instead.
         </div>
       )}

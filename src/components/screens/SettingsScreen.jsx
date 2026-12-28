@@ -1,12 +1,10 @@
 // ─── SETTINGS SCREEN ────────────────────────────────────────────────────────
-// System configuration: AI provider/model, the telemetry UDP port, the
-// trace configurator + calibrator, general preferences (speed units), the coach
-// voice (engine + voice + rate), the Appearance · Team Skin picker, the driver
-// roster sign-up, and the About footer carrying the running build's version.
-// Replaces the legacy SetupPanel.
+// One column of sections (Connection, Appearance, Units, Coach and voice,
+// Drivers, Leaderboards, Backup) with a list of them down the side. Every setting
+// is a Row: what it is, one line on what it does, and its control.
 
 import { useEffect, useRef, useState } from "react";
-import { C, FONT, LIVERY_COLORS, eyebrow } from "../../lib/ui/tokens.js";
+import { C, FONT, LIVERY_COLORS } from "../../lib/ui/tokens.js";
 import { SKINS } from "../../lib/ui/skins.js";
 import { KOKORO_VOICES, DEFAULT_KOKORO_VOICE } from "../../lib/tts/voices.js";
 import { listOpenRouterModels } from "../../lib/coach/provider.js";
@@ -19,12 +17,25 @@ import { APP_VERSION } from "../../lib/updateCheck.js";
 // core at all, so the hint copy adapts to context (inTauri).
 import { inTauri, isAndroid } from "../../lib/env.js";
 import { readPickedText } from "../../lib/lapExport.js";
+import { useViewport } from "../../hooks/useViewport.jsx";
+import { ConfirmDialog } from "../ModalShell.jsx";
+import { Btn, Check, DriverTile, Segmented, Slider, Switch, field, help, num, rowLabel } from "../ui/controls.jsx";
+import { Row, Section } from "../ui/settingsLayout.jsx";
 import LeaderboardSettings from "../LeaderboardSettings.jsx";
 import { invoke } from "@tauri-apps/api/core";
 
-const card = { background: C.surface, border: `1px solid ${C.line}`, borderRadius: 12, padding: "16px 18px", display: "flex", flexDirection: "column", gap: 13 };
-const label = { fontSize: 10, letterSpacing: 1.5, color: C.textMuted, textTransform: "uppercase", fontWeight: 600 };
-const input = { background: C.inset, border: `1px solid ${C.borderInput}`, borderRadius: 8, padding: "11px 13px", color: C.textBody, fontSize: 13, fontFamily: FONT.mono, letterSpacing: 1, outline: "none", width: "100%" };
+const SECTIONS = [
+  ["connection", "Connection"], ["appearance", "Appearance"], ["units", "Units"], ["coach", isAndroid ? "Coach voice" : "Coach and voice"],
+  ["drivers", "Drivers"], ["boards", "Leaderboards"], ["backup", "Backup"],
+];
+const LIVERY_NAMES = ["Blue", "Purple", "Green", "Yellow", "Red", "Teal"];
+
+const Labelled = ({ id, text, children }) => (
+  <div style={{ display: "flex", flexDirection: "column", gap: 6, minWidth: 0 }}>
+    <label htmlFor={id} style={{ fontSize: 15, fontWeight: 600, color: C.text }}>{text}</label>
+    {children}
+  </div>
+);
 
 export default function SettingsScreen({
   openRouterKey, setOpenRouterKey, openRouterModel, setOpenRouterModel,
@@ -33,13 +44,24 @@ export default function SettingsScreen({
   fakeMode, setFakeMode,
   units, setUnits,
   tempUnits, setTempUnits,
-  activeSkin, setActiveSkin,
+  activeSkin, setActiveSkin, mode, setMode,
   voicePrefs, setVoicePrefs, kokoro, nativeTts = { ready: false, error: null, voices: [] }, onTestVoice,
   drivers = [], activeDriver, onSignDriver, avatars = {}, onDeleteDriver, onEditDriver,
   onExportProfile, onImportProfile,
   onOpenCalibrator,
   leaderboardEnabled, setLeaderboardEnabled, driverProfile,
+  section = null, onSectionShown,
 }) {
+  const { compact } = useViewport();
+  const goTo = (id) => document.getElementById(`settings-${id}`)?.scrollIntoView({ behavior: "smooth", block: "start" });
+  // Arriving from "Manage drivers": open at that section, once.
+  useEffect(() => {
+    if (!section) return;
+    document.getElementById(`settings-${section}`)?.scrollIntoView({ block: "start" });
+    onSectionShown?.();
+  }, [section]); // eslint-disable-line react-hooks/exhaustive-deps
+  const [removing, setRemoving] = useState(null); // the driver name awaiting a yes/no
+
   const engine = voicePrefs.engine || "browser";
   const [orModels, setOrModels] = useState([]);
   const [orStatus, setOrStatus] = useState("idle");
@@ -130,7 +152,7 @@ export default function SettingsScreen({
     try {
       const c = await onExportProfile();
       if (!c) return; // dialog cancelled — nothing written, no message
-      setBackupMsg({ kind: "ok", text: `Exported ${activeDriver} — ${lapWord(c?.laps || 0)}${extrasText(c)}.` });
+      setBackupMsg({ kind: "ok", text: `Exported ${activeDriver}: ${lapWord(c?.laps || 0)}${extrasText(c)}.` });
     } catch (e) { setBackupMsg({ kind: "err", text: e.message || "Export failed." }); }
     finally { setBackupBusy(false); }
   };
@@ -163,7 +185,7 @@ export default function SettingsScreen({
     try {
       const entry = await onImportProfile(payload, opts);
       const c = entry?.counts || {};
-      setBackupMsg({ kind: "ok", text: `Imported ${opts.name} — ${lapWord(c.laps || 0)}${extrasText(c)}${opts.overwrite ? " (overwrote existing)" : ""}.` });
+      setBackupMsg({ kind: "ok", text: `Imported ${opts.name}: ${lapWord(c.laps || 0)}${extrasText(c)}${opts.overwrite ? " (overwrote existing)" : ""}.` });
     } catch (err) { setBackupMsg({ kind: "err", text: err.message || "Import failed." }); }
     finally { setBackupBusy(false); }
   };
@@ -207,548 +229,371 @@ export default function SettingsScreen({
 
   // Demo mode drives `wsConnected` true (the core stamps packet times as it
   // replays), so the status readouts must call it out explicitly — otherwise
-  // they'd claim "TELEMETRY LIVE · Receiving on UDP 20777" while nothing is
+  // they'd claim "Telemetry live, receiving on UDP port 20777" while nothing is
   // arriving on that port at all.
   const coreColor = fakeMode ? C.yellow : wsConnected ? C.green : C.red;
-  const coreLabel = fakeMode ? "DEMO TELEMETRY" : wsConnected ? "TELEMETRY LIVE" : "NO TELEMETRY";
+  const coreLabel = fakeMode ? "Demo running" : wsConnected ? "Telemetry live" : "No telemetry";
   // Why nothing is arriving, when the core knows. Both used to be invisible:
   // a port another tool already holds only reached the log, and packets in the
   // wrong UDP format were dropped before being counted, so either way this
   // panel said "waiting" forever.
   const coreProblem = fakeMode || wsConnected ? null
-    : coreStatus?.bindError ? `${coreStatus.bindError} — is another telemetry app using it?`
+    : coreStatus?.bindError ? `${coreStatus.bindError}. Is another telemetry app using it?`
     : coreStatus?.wrongFormat ? `The game is sending UDP format ${coreStatus.wrongFormat}. Set UDP Format to 2026 in its telemetry settings.`
     : null;
 
+  const canUseVoiceModel = !isAndroid && engine === "kokoro";
+  const savedFor = activeDriver ? `Saved for ${activeDriver}` : null;
+  const wide = { flex: "0 1 340px", minWidth: "min(240px, 100%)" };
+  const rate = voicePrefs.rate ?? 1.1;
+
+  // The running build's version: the only place the app states which version is
+  // actually installed (the update banner names the *latest* release, and only
+  // when one is newer), so it's what "which version are you on?" is answered from.
+  const version = (
+    <div style={{ display: "flex", flexWrap: "wrap", alignItems: "center", gap: "0 6px", padding: compact ? 0 : "16px 14px 0" }}>
+      <span style={help}>F1 Coach v{APP_VERSION}</span>
+      <Btn kind="quiet" onClick={() => copy(APP_VERSION)}>{copied === APP_VERSION ? "Copied" : "Copy version"}</Btn>
+    </div>
+  );
+
+  const sectionNav = (
+    <nav aria-label="Settings sections" style={compact
+      ? { flex: "1 1 100%", display: "flex", gap: 4, overflowX: "auto", scrollbarWidth: "none" }
+      : { flex: "1 1 200px", display: "flex", flexDirection: "column", gap: 2, position: "sticky", top: 24 }}>
+      {SECTIONS.map(([id, text]) => (
+        <Btn key={id} kind="quiet" onClick={() => goTo(id)}
+          style={{ justifyContent: "flex-start", padding: "0 14px", fontSize: 16, fontWeight: 600, color: C.text, flex: "none" }}>{text}</Btn>
+      ))}
+      {!compact && version}
+    </nav>
+  );
+
   return (
-    <div style={{ flex: 1, minHeight: 0, background: C.bg, padding: "16px var(--screen-px) 22px",
-      display: "flex", flexDirection: "column", gap: 16, fontFamily: FONT.ui, color: C.textBody }}>
+    <main style={{ padding: "24px var(--screen-px) 40px", width: "100%", maxWidth: 1680, margin: "0 auto", boxSizing: "border-box",
+      display: "flex", flexDirection: "column", gap: compact ? 14 : 20, fontFamily: FONT.ui, fontSize: 15, lineHeight: 1.5, color: C.text }}>
+      <h1 style={{ margin: 0, fontSize: 30, fontWeight: 800, lineHeight: 1.2 }}>Settings</h1>
 
-      {/* Top bar */}
-      <div style={{ display: "flex", alignItems: "center", gap: 20, flexWrap: "wrap", flex: "none" }}>
-        <div style={{ display: "flex", alignItems: "center", gap: 13 }}>
-          <div style={{ width: 5, height: 42, borderRadius: 3, background: C.blue }} />
-          <div>
-            <div style={{ fontSize: 21, fontWeight: 800, letterSpacing: 1, lineHeight: 1, color: "#fff" }}>SETTINGS</div>
-            <div style={{ fontSize: 11, letterSpacing: 2, color: C.textDim, textTransform: "uppercase", marginTop: 5 }}>System Configuration &amp; Connections</div>
-          </div>
-        </div>
-        <div style={{ flex: 1 }} />
-        <div style={{ display: "flex", alignItems: "center", gap: 7, background: C.surface, border: `1px solid ${C.line}`, borderRadius: 9, padding: "7px 13px" }}>
-          <span style={{ width: 8, height: 8, borderRadius: "50%", background: coreColor, boxShadow: `0 0 8px ${coreColor}` }} />
-          <span style={{ fontSize: 12, fontWeight: 700, letterSpacing: 1, color: "#fff" }}>{coreLabel}</span>
-        </div>
-      </div>
+      <div style={{ display: "flex", flexWrap: "wrap", gap: compact ? 14 : 24, alignItems: "flex-start" }}>
+        {sectionNav}
 
-      {/* Two columns */}
-      <div style={{ flex: 1, minHeight: 0, overflowY: "auto", display: "flex", gap: 16, flexWrap: "wrap", alignItems: "flex-start" }}>
+        <div style={{ flex: "999 1 min(620px, 100%)", minWidth: 0, display: "flex", flexDirection: "column", gap: 16 }}>
 
-        {/* LEFT */}
-        <div style={{ flex: "1 1 420px", minWidth: "min(320px, var(--col-min))", display: "flex", flexDirection: "column", gap: 16 }}>
-
-          {/* AI Model Connection · OpenRouter — desktop only. The between-lap
-              LLM analyst is left out of the Android build; the deterministic
-              rule-engine coach (in-corner brake/lift/ERS calls) still runs, so
-              the Coach tab keeps working without this. */}
-          {!isAndroid && (
-          <div style={card}>
-            <span style={eyebrow}>AI Model Connection · OpenRouter</span>
-            <div style={{ display: "flex", flexDirection: "column", gap: 7 }}>
-              <label style={label}>API Key</label>
-              <input type="password" value={openRouterKey} onChange={e => setOpenRouterKey(e.target.value)} placeholder="sk-or-…" autoComplete="off" style={input} />
-              <div style={{ fontSize: 10, color: C.textDim, lineHeight: 1.6 }}>
-                Stored locally on this PC in cleartext (browser storage) so you don't re-enter it each launch —
-                it never leaves your machine except in requests to OpenRouter. Use a key scoped to this app and revoke it if the machine is shared.
-              </div>
-            </div>
-            <div style={{ display: "flex", flexDirection: "column", gap: 7 }}>
-              <label style={label}>Model</label>
-              <input value={openRouterModel} onChange={e => setOpenRouterModel(e.target.value)} list="or-models" placeholder={DEFAULT_OPENROUTER_MODEL} style={input} />
-              <datalist id="or-models">{orModels.map(m => <option key={m.id} value={m.id}>{m.name || m.id}</option>)}</datalist>
-            </div>
-            <div style={{ display: "flex", gap: 12, alignItems: "center" }}>
-              <button onClick={loadOrModels} style={testBtn}>Load models</button>
-              <span style={{ fontSize: 11, fontFamily: FONT.mono, color: orStatus === "ok" ? C.green : orStatus === "error" ? C.red : C.textDim }}>
-                {orStatus === "ok" ? `✓ ${orModels.length} models` : orStatus === "error" ? "✗ Couldn't load" : orStatus === "loading" ? "Loading…" : "Not loaded"}
-              </span>
-            </div>
-          </div>
-          )}
-
-          {/* Telemetry (native in-process core) */}
-          <div style={card}>
-            <span style={eyebrow}>Telemetry · UDP</span>
-            <div style={{ display: "flex", flexDirection: "column", gap: 7, maxWidth: 220 }}>
-              <label style={label}>UDP Port</label>
-              <input
-                type="number" min="1" max="65535" inputMode="numeric"
-                value={portDraft}
-                onChange={e => setPortDraft(e.target.value)}
-                onBlur={commitPort}
-                onKeyDown={e => { if (e.key === "Enter") e.currentTarget.blur(); }}
-                placeholder="20777"
-                style={{ ...input, color: portValid ? C.cyan : C.red }}
-              />
-            </div>
-            <div style={{ display: "flex", alignItems: "center", gap: 12, background: C.inset, border: `1px solid ${fakeMode ? "#3a331d" : wsConnected ? "#1d3a2a" : "#3a1d23"}`, borderRadius: 9, padding: "12px 14px" }}>
-              <span style={{ width: 10, height: 10, borderRadius: "50%", background: coreColor, boxShadow: `0 0 8px ${coreColor}`, flex: "none" }} />
-              <div style={{ flex: 1, minWidth: 0 }}>
-                <div style={{ fontSize: 12, fontWeight: 700, letterSpacing: .5, color: "#fff" }}>{coreLabel}</div>
-                <div style={{ fontSize: 11, color: coreProblem ? C.orange : C.textDim, fontFamily: FONT.mono, lineHeight: 1.45 }}>{
-                  fakeMode ? "Replaying a recorded race — the game is not being read"
-                  : wsConnected ? `Receiving on UDP ${udpPort}`
+          {/* ── Connection ── */}
+          <Section id="connection" title="Connection">
+            <div role="status" style={{ display: "flex", alignItems: "center", gap: 14, padding: "14px 16px", margin: "12px 0 4px",
+              borderRadius: 8, background: C.inset, border: `1px solid ${C.line}` }}>
+              <span aria-hidden="true" style={{ width: 14, height: 14, borderRadius: "50%", background: coreColor, flex: "none" }} />
+              <div style={{ minWidth: 0 }}>
+                <div style={{ fontSize: 17, fontWeight: 700 }}>{coreLabel}</div>
+                <p style={{ ...help, ...(coreProblem && { color: C.orange }) }}>{
+                  fakeMode ? "Replaying a recorded race. The game is not being read."
+                  : wsConnected ? `Receiving on UDP port ${udpPort}.`
                   : coreProblem ? coreProblem
-                  : inTauri ? "Waiting for the game's UDP stream"
-                  : "Telemetry needs the native app (tauri dev)"}</div>
+                  : inTauri ? "Waiting for the game’s UDP stream."
+                  : "Telemetry needs the native app (npm run tauri:dev)."}</p>
               </div>
             </div>
-
+            <Row first label="UDP port" text="Leave at 20777 unless another tool rebroadcasts the game’s stream on a different port.">
+              <div style={{ flex: "0 0 140px" }}>
+                <input type="number" min="1" max="65535" inputMode="numeric" aria-label="UDP port" aria-invalid={!portValid}
+                  value={portDraft} placeholder="20777" className="f1-field"
+                  onChange={e => setPortDraft(e.target.value)} onBlur={commitPort}
+                  onKeyDown={e => { if (e.key === "Enter") e.currentTarget.blur(); }}
+                  style={{ ...field, ...num, fontSize: 20, fontWeight: 600, ...(!portValid && { color: C.red, borderColor: C.red }) }} />
+              </div>
+            </Row>
             {/* Demo mode — the native core replays a real recorded race (see
                 src-tauri/src/telemetry/demo.rs), so the whole pipeline can be driven
                 with no game running. Hidden in plain-browser dev, where there is no
                 core to toggle. */}
             {inTauri && (
-              <div style={{ display: "flex", flexDirection: "column", gap: 7 }}>
-                <label style={label}>Demo Mode · no game needed</label>
-                <div style={{ display: "flex", gap: 8 }}>
-                  {[["Off", false], ["Replay session", true]].map(([text, on]) => (
-                    <button key={text} onClick={() => setFakeMode(on)} style={{
-                      padding: "9px 14px", borderRadius: 8, cursor: "pointer", fontSize: 12, fontWeight: 700, letterSpacing: .3, fontFamily: FONT.ui,
-                      background: fakeMode === on ? C.elevated : C.inset,
-                      border: `1px solid ${fakeMode === on ? (on ? C.yellow : C.blue) : C.borderInput}`,
-                      color: fakeMode === on ? "#fff" : "#9aa3b5" }}>{text}</button>
-                  ))}
-                </div>
-                <div style={{ fontSize: 10, color: C.textDim, lineHeight: 1.7 }}>
-                  Replays a real recorded race — every input, line and lap time as it was
-                  actually driven — so you can try the cockpit, coaching and force feedback
-                  without the game open. It starts from lap 1 each time you switch it on.
-                  Replayed laps are tagged DEMO and never count towards your personal bests,
-                  records or stats.
-                </div>
-              </div>
+              <Row label="Demo mode" text="Replays a recorded race from lap 1 with no game open. Demo laps are tagged and never count towards your bests or stats.">
+                <Switch on={fakeMode} onChange={setFakeMode} label="Demo mode" />
+              </Row>
             )}
-            {/* Online leaderboards: the master switch, what your board identity
-                actually is, and the only place a published lap can be taken back
-                down. */}
-            <LeaderboardSettings
-              enabled={leaderboardEnabled} setEnabled={setLeaderboardEnabled}
-              driver={driverProfile}
-            />
-
             {/* Console / second-device setup — the game sends telemetry to THIS
                 device's LAN IP, so surface the address(es) to enter in-game. */}
             {inTauri && (
-              <div style={{ display: "flex", flexDirection: "column", gap: 7 }}>
-                <label style={label}>This Device's Address · for consoles</label>
+              <Row label={isAndroid ? "This device’s address" : "This PC’s address"}
+                text="On PS5 or Xbox, or with the game on another PC, enter this as the IP address in the game’s telemetry settings. Both must be on the same network.">
                 {localIps.length ? (
-                  <div style={{ display: "flex", flexDirection: "column", gap: 6 }}>
+                  <div style={{ display: "flex", flexDirection: "column", gap: 8, minWidth: 0 }}>
                     {localIps.map(({ name, ip }) => (
-                      <button key={ip} onClick={() => copy(ip)} title={`Copy ${ip}`} style={{
-                        display: "flex", alignItems: "center", gap: 10, textAlign: "left", width: "100%",
-                        background: C.inset, border: `1px solid ${copied === ip ? C.green : C.borderInput}`,
-                        borderRadius: 8, padding: "9px 12px", cursor: "pointer", fontFamily: FONT.mono }}>
-                        <span style={{ fontSize: 14, fontWeight: 700, color: C.cyan, letterSpacing: 1 }}>{ip}</span>
-                        <span style={{ fontSize: 10, color: C.textDim, flex: 1, minWidth: 0, whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis", fontFamily: FONT.ui }}>{name}</span>
-                        <span style={{ fontSize: 10, fontWeight: 700, letterSpacing: .5, color: copied === ip ? C.green : C.textDim, flex: "none", fontFamily: FONT.ui }}>{copied === ip ? "✓ COPIED" : "COPY"}</span>
-                      </button>
+                      <div key={ip} style={{ display: "flex", alignItems: "center", justifyContent: "flex-end", gap: 14, minWidth: 0 }}>
+                        <div style={{ textAlign: "right", minWidth: 0 }}>
+                          <div style={{ ...num, fontSize: 26, fontWeight: 700, lineHeight: 1.1 }}>{ip}</div>
+                          {localIps.length > 1 && <div style={{ fontSize: 14, color: C.textMuted, overflowWrap: "anywhere" }}>{name}</div>}
+                        </div>
+                        <Btn onClick={() => copy(ip)} aria-label={`Copy ${ip}`} style={{ minWidth: 92 }}>{copied === ip ? "Copied" : "Copy"}</Btn>
+                      </div>
                     ))}
                   </div>
-                ) : (
-                  <div style={{ fontSize: 11, color: C.textDim, fontFamily: FONT.mono }}>No network address found — connect this device to your network.</div>
-                )}
-              </div>
+                ) : <span style={help}>No network address found. Connect this device to your network.</span>}
+              </Row>
             )}
-            <div style={{ fontSize: 10, color: C.textDim, lineHeight: 1.7 }}>
-              The telemetry core is built into the app and always listening — just enable UDP telemetry in-game
-              (Settings → Telemetry, port {udpPort}, <span style={{ color: C.textMuted, fontFamily: FONT.mono }}>format 2026</span>, rate 60 Hz for the smoothest force feedback).
-              {inTauri && localIps.length > 0 && (
-                <> <br /><b style={{ color: C.textMuted }}>On console (PS5 / Xbox):</b> run this app on a PC or laptop on the same
-                network, then in the game set <span style={{ color: C.textMuted, fontFamily: FONT.mono }}>IP Address</span> to this device's
-                address above (e.g. <span style={{ color: C.cyan, fontFamily: FONT.mono }}>{localIps[0].ip}</span>) and Port to {udpPort}.</>
-              )}
-              {" "}Leave the port at 20777 unless another tool receives the game's stream first and rebroadcasts it on a different port — then set that port here.
-            </div>
-          </div>
+            <Row label="In the game" text={`Settings, then Telemetry: UDP on, port ${udpPort}, format 2026, rate 60 Hz.`} />
+          </Section>
 
-          {/* General Preferences */}
-          <div style={card}>
-            <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 10 }}>
-              <span style={eyebrow}>General Preferences</span>
-              {activeDriver && <span style={perDriverNote}>Saved for {activeDriver}</span>}
-            </div>
-            <div style={{ display: "flex", flexDirection: "column", gap: 7 }}>
-              <label style={label}>Speed Units</label>
-              <div style={{ display: "flex", gap: 8 }}>
-                {["km/h", "mph"].map(u => (
-                  <button key={u} onClick={() => setUnits(u)} style={{
-                    padding: "9px 14px", borderRadius: 8, cursor: "pointer", fontSize: 12, fontWeight: 700, letterSpacing: .3, fontFamily: FONT.ui,
-                    background: units === u ? C.elevated : C.inset, border: `1px solid ${units === u ? C.blue : C.borderInput}`, color: units === u ? "#fff" : "#9aa3b5" }}>{u}</button>
-                ))}
-              </div>
-            </div>
-            <div style={{ display: "flex", flexDirection: "column", gap: 7 }}>
-              <label style={label}>Tyre Temp Units</label>
-              <div style={{ display: "flex", gap: 8 }}>
-                {["°C", "°F"].map(u => (
-                  <button key={u} onClick={() => setTempUnits(u)} style={{
-                    padding: "9px 14px", borderRadius: 8, cursor: "pointer", fontSize: 12, fontWeight: 700, letterSpacing: .3, fontFamily: FONT.ui,
-                    background: tempUnits === u ? C.elevated : C.inset, border: `1px solid ${tempUnits === u ? C.blue : C.borderInput}`, color: tempUnits === u ? "#fff" : "#9aa3b5" }}>{u}</button>
-                ))}
-              </div>
-            </div>
-          </div>
+          {/* ── Appearance ── */}
+          <Section id="appearance" title="Appearance" note={savedFor}>
+            <Row first label="Mode" text="Applies to every screen.">
+              <Segmented label="Mode" value={mode} onChange={setMode}
+                options={[["dark", "Dark"], ["light", "Light"], ["auto", isAndroid ? "Match phone" : "Match Windows"]]} />
+            </Row>
+            <Row label="Team colours" text="Your team sets the buttons, switches and sliders. Timing colours stay the same for every team."
+              below={
+                <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fill, minmax(min(200px, 100%), 1fr))", gap: 12, marginTop: 4 }}>
+                  {SKINS.map((t) => {
+                    const on = activeSkin === t.id;
+                    return (
+                      <button key={t.id} type="button" aria-pressed={on} onClick={() => setActiveSkin(t.id)} style={{
+                        fontFamily: FONT.ui, padding: 0, borderRadius: 10, overflow: "hidden", cursor: "pointer", textAlign: "left",
+                        background: C.inset, color: C.text, border: `1px solid ${C.ctl}`, display: "flex", flexDirection: "column",
+                        boxShadow: on ? `0 0 0 2px ${C.surface}, 0 0 0 5px ${C.edge}` : "none" }}>
+                        <span style={{ display: "flex", alignItems: "center", justifyContent: "space-between", width: "100%", boxSizing: "border-box",
+                          height: 56, padding: "0 14px", background: t.cta, color: t.on, fontSize: 17, fontWeight: 800 }}>
+                          {t.name}{on && <Check size={22} weight={3} />}
+                        </span>
+                        <span style={{ padding: "10px 14px 12px", fontSize: 15, color: C.textMuted }}>{t.descriptor}</span>
+                      </button>
+                    );
+                  })}
+                </div>
+              } />
+          </Section>
 
-          {/* Coach Voice */}
-          <div style={card}>
-            <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 10 }}>
-              <span style={eyebrow}>Coach Voice</span>
-              {activeDriver && <span style={perDriverNote}>Saved for {activeDriver}</span>}
-            </div>
+          {/* ── Units ── */}
+          <Section id="units" title="Units" note={savedFor}>
+            <Row first label="Speed">
+              <Segmented label="Speed" value={units} onChange={setUnits} options={[["km/h", "km/h"], ["mph", "mph"]]} />
+            </Row>
+            <Row label="Tyre temperature">
+              <Segmented label="Tyre temperature" value={tempUnits} onChange={setTempUnits} options={[["°C", "°C"], ["°F", "°F"]]} />
+            </Row>
+          </Section>
+
+          {/* ── Coach and voice ── */}
+          <Section id="coach" title={SECTIONS[3][1]} note={activeDriver ? `Voice saved for ${activeDriver}` : null}>
+            {/* OpenRouter — desktop only. The between-lap LLM analyst is left out of
+                the Android build; the deterministic rule-engine coach (in-corner
+                brake/lift/ERS calls) still runs, so the Coach tab keeps working. */}
+            {!isAndroid && (
+              <>
+                <Row first label="OpenRouter API key" text="Powers the debrief between laps. Kept on this PC as plain text and sent only to OpenRouter. Use a key made for this app, and revoke it if you share the PC.">
+                  <div style={wide}>
+                    <input type="password" aria-label="OpenRouter API key" value={openRouterKey} onChange={e => setOpenRouterKey(e.target.value)}
+                      placeholder="sk-or-…" autoComplete="off" className="f1-field" style={field} />
+                  </div>
+                </Row>
+                <Row label="Model" text={
+                  <span role="status" style={{ color: orStatus === "ok" ? C.green : orStatus === "error" ? C.red : undefined }}>{
+                    orStatus === "ok" ? `${orModels.length} models loaded. Type to search them.`
+                    : orStatus === "error" ? "Couldn’t load the list. Check the key and your connection."
+                    : orStatus === "loading" ? "Loading the list…"
+                    : "Load the list to pick from every model OpenRouter offers."}</span>}>
+                  <div style={{ ...wide, display: "flex", gap: 10 }}>
+                    <input aria-label="Model" value={openRouterModel} onChange={e => setOpenRouterModel(e.target.value)} list="or-models"
+                      placeholder={DEFAULT_OPENROUTER_MODEL} className="f1-field" style={field} />
+                    <datalist id="or-models">{orModels.map(m => <option key={m.id} value={m.id}>{m.name || m.id}</option>)}</datalist>
+                    <Btn onClick={loadOrModels} disabled={orStatus === "loading"}>Load list</Btn>
+                  </div>
+                </Row>
+              </>
+            )}
+
             {/* Android has exactly ONE engine — the platform's — so there is no
                 choice to offer, only a state to report. The two conditions worth
                 distinguishing are "still starting" (normal, a second or two) and
                 "no voice data", which the driver fixes in Android's own settings
                 and which would otherwise present as silence with no explanation. */}
             {isAndroid ? (
-              <div style={{ display: "flex", flexDirection: "column", gap: 7 }}>
-                <label style={label}>Voice Engine</label>
-                <div style={{ display: "flex", alignItems: "center", gap: 8, padding: "10px 12px", borderRadius: 8,
-                  background: C.inset, border: `1px solid ${C.borderInput}` }}>
-                  <span style={{ width: 9, height: 9, borderRadius: "50%",
-                    background: nativeTts.error ? C.yellow : nativeTts.ready ? C.green : C.textDim }} />
-                  <span style={{ fontSize: 12, fontWeight: 800 }}>Device Voice</span>
-                  <span style={{ flex: 1 }} />
-                  <span style={{ fontSize: 10, color: C.textDim, fontFamily: FONT.mono }}>
-                    {nativeTts.error ? nativeTts.error : nativeTts.ready ? `${nativeTts.voices.length || "no"} voices` : "starting…"}
-                  </span>
-                </div>
-                {nativeTts.error && (
-                  <div style={{ fontSize: 10, color: C.textDim, lineHeight: 1.7 }}>
-                    Install a voice in Android ▸ Settings ▸ Accessibility ▸ Text-to-speech output, then restart F1 Coach.
-                  </div>
-                )}
-              </div>
+              <Row first label="Device voice"
+                text={nativeTts.error ? "Install a voice in Android Settings, Accessibility, Text-to-speech output, then restart F1 Coach." : "Speaks through Android’s own voice, offline."}>
+                <span role="status" style={{ fontSize: 15, fontWeight: 600, color: nativeTts.error ? C.yellow : nativeTts.ready ? C.green : C.textMuted }}>
+                  {nativeTts.error ? nativeTts.error : nativeTts.ready ? `${nativeTts.voices.length || "No"} voices` : "Starting…"}
+                </span>
+              </Row>
             ) : (
-            <div style={{ display: "flex", flexDirection: "column", gap: 7 }}>
-              <label style={label}>Voice Engine</label>
-              <div style={{ display: "flex", gap: 8 }}>
-                {/* Dots follow the skin: Kokoro = primary accent, System = secondary accent.
-                    Fallbacks (purple / cyan) keep the Default skin's original look. */}
-                {/* Kokoro ships only on desktop — the Android build excludes the
-                    88 MB model and its 21 MB ORT runtime, and speaks through the
-                    platform's own engine instead, so offering the choice there
-                    would just be a button that can never become ready. */}
-                {[...(isAndroid ? [] : [["kokoro", "Kokoro AI", "local", C.accent1]]), ["browser", "System", "instant", C.accent2]].map(([id, name, tag, dot]) => {
-                  const active = engine === id;
-                  return (
-                    <button key={id} onClick={() => setVoicePrefs(p => ({ ...p, engine: id }))} style={{ flex: 1, display: "flex", flexDirection: "column", gap: 6, alignItems: "flex-start",
-                      padding: "10px 12px", borderRadius: 8, cursor: "pointer", fontFamily: FONT.ui, textAlign: "left",
-                      background: active ? C.elevated : C.inset, border: `1px solid ${active ? C.blue : C.borderInput}`, color: C.textBody }}>
-                      <div style={{ display: "flex", alignItems: "center", gap: 7 }}>
-                        <span style={{ width: 9, height: 9, borderRadius: "50%", background: dot }} />
-                        <span style={{ fontSize: 12, fontWeight: 800 }}>{name}</span>
+              <Row label="Voice engine" text="Kokoro sounds more natural and works offline. System starts instantly."
+                below={canUseVoiceModel ? (
+                  kokoro.status === "ready"
+                    ? <p style={{ ...help, color: C.green, fontWeight: 600 }}>Voice model loaded. It runs offline.</p>
+                    : (
+                      <div style={{ display: "flex", flexDirection: "column", gap: 10, alignItems: "flex-start" }}>
+                        {/* The weights ship with the app (public/kokoro/) — this LOADS
+                            them; nothing is downloaded, and it works offline. */}
+                        {kokoro.status === "error" && <p style={{ ...help, color: C.red }}>Couldn’t load the voice model.</p>}
+                        <Btn onClick={kokoro.load} disabled={kokoro.status === "loading"}>
+                          {kokoro.status === "loading" ? `Loading voice model… ${Math.round(kokoro.progress)}%`
+                            : kokoro.status === "error" ? "Try again" : "Load voice model"}
+                        </Btn>
+                        {kokoro.status === "loading" && (
+                          <div style={{ height: 8, width: "100%", background: C.track, borderRadius: 4, overflow: "hidden" }}>
+                            <div style={{ height: "100%", width: `${kokoro.progress}%`, background: C.mark, transition: "width .2s" }} />
+                          </div>
+                        )}
                       </div>
-                      <span style={{ fontSize: 10, color: C.textDim, fontFamily: FONT.mono }}>{tag}</span>
-                    </button>
-                  );
-                })}
-              </div>
-            </div>
+                    )
+                ) : null}>
+                <Segmented label="Voice engine" value={engine === "kokoro" ? "kokoro" : "browser"}
+                  onChange={(id) => setVoicePrefs(p => ({ ...p, engine: id }))} options={[["kokoro", "Kokoro"], ["browser", "System"]]} />
+              </Row>
             )}
 
-            {engine === "kokoro" && kokoro.status !== "ready" && (
-              <div>
-                <button onClick={kokoro.load} disabled={kokoro.status === "loading"} style={{ ...testBtn, width: "100%" }}>
-                  {/* The weights ship with the app (public/kokoro/) — this LOADS them;
-                      nothing is downloaded, and it works offline. */}
-                  {kokoro.status === "loading" ? `⏳ Loading voice model… ${Math.round(kokoro.progress)}%` : kokoro.status === "error" ? "⚠ Couldn't load the voice model — retry" : "Load voice model (bundled, works offline)"}
-                </button>
-                {kokoro.status === "loading" && (
-                  <div style={{ height: 5, background: C.line, borderRadius: 3, marginTop: 8, overflow: "hidden" }}>
-                    <div style={{ height: "100%", width: `${kokoro.progress}%`, background: C.blue, transition: "width .2s" }} />
-                  </div>
-                )}
-              </div>
-            )}
-            {engine === "kokoro" && kokoro.status === "ready" && (
-              <div style={{ fontSize: 10, color: C.green }}>✓ Voice model loaded — runs 100% offline</div>
-            )}
-
-            <div style={{ display: "flex", flexDirection: "column", gap: 7 }}>
-              <label style={label}>Voice</label>
-              <div style={{ display: "flex", gap: 9 }}>
+            <Row label="Voice">
+              <div style={{ ...wide, display: "flex", gap: 10 }}>
                 {/* The device's own voices. Names are engine-internal ids
                     ("en-gb-x-gba-local"), so the locale leads — that is the part
                     a driver is actually choosing between. Voices needing a network
                     round trip are filtered out plugin-side: this app is built to
                     work with no connection at a race weekend. */}
                 {isAndroid ? (
-                  <select value={voicePrefs.nativeVoice || ""} onChange={e => setVoicePrefs(p => ({ ...p, nativeVoice: e.target.value }))} style={{ ...input, fontFamily: FONT.ui, flex: 1 }}>
+                  <select aria-label="Voice" value={voicePrefs.nativeVoice || ""} onChange={e => setVoicePrefs(p => ({ ...p, nativeVoice: e.target.value }))} style={field}>
                     <option value="">Default (device)</option>
                     {nativeTts.voices.map(v => <option key={v.name} value={v.name}>{v.locale} · {v.name}</option>)}
                   </select>
                 ) : engine === "kokoro" ? (
-                  <select value={voicePrefs.kokoroVoice || DEFAULT_KOKORO_VOICE} onChange={e => setVoicePrefs(p => ({ ...p, kokoroVoice: e.target.value }))} style={{ ...input, fontFamily: FONT.ui, flex: 1 }}>
+                  <select aria-label="Voice" value={voicePrefs.kokoroVoice || DEFAULT_KOKORO_VOICE} onChange={e => setVoicePrefs(p => ({ ...p, kokoroVoice: e.target.value }))} style={field}>
                     {["British", "American"].map(g => (
                       <optgroup key={g} label={g}>{KOKORO_VOICES.filter(v => v.accent === g).map(v => <option key={v.id} value={v.id}>{v.label}</option>)}</optgroup>
                     ))}
                   </select>
                 ) : (
-                  <select value={voicePrefs.voiceName || ""} onChange={e => setVoicePrefs(p => ({ ...p, voiceName: e.target.value }))} style={{ ...input, fontFamily: FONT.ui, flex: 1 }}>
+                  <select aria-label="Voice" value={voicePrefs.voiceName || ""} onChange={e => setVoicePrefs(p => ({ ...p, voiceName: e.target.value }))} style={field}>
                     <option value="">Default (British)</option>
                     {availVoices.map(v => <option key={v.name} value={v.name}>{v.name}</option>)}
                   </select>
                 )}
-                <button onClick={() => onTestVoice("Brake now for Turn 3. Box this lap, box.")} style={{ ...testBtn, border: `1px solid ${C.blue}`, background: "#16243f", color: "#fff" }}>▶ Test</button>
+                <Btn kind="cta" onClick={() => onTestVoice("Brake now for Turn 3. Box this lap, box.")}>Test voice</Btn>
               </div>
-            </div>
-            <div style={{ display: "flex", flexDirection: "column", gap: 6 }}>
-              <label style={label}>Speed · {(voicePrefs.rate ?? 1.1).toFixed(2)}×</label>
-              <input type="range" min="0.7" max="1.5" step="0.05" value={voicePrefs.rate ?? 1.1}
-                onChange={e => setVoicePrefs(p => ({ ...p, rate: +e.target.value }))} style={{ accentColor: C.blue }} />
-            </div>
-          </div>
+            </Row>
+            <Row label="Speaking speed">
+              <div style={{ ...wide, display: "flex", alignItems: "center", gap: 18 }}>
+                <Slider label="Speaking speed" value={rate} valueText={`${rate.toFixed(2)} times`} min={0.7} max={1.5} step={0.05}
+                  onChange={(v) => setVoicePrefs(p => ({ ...p, rate: v }))} />
+                <span style={{ ...num, fontSize: 25, fontWeight: 700, flex: "none", width: 62, textAlign: "right" }}>{rate.toFixed(2)}×</span>
+              </div>
+            </Row>
 
-          {/* Trace Configurator + Calibrator — desktop only. The Calibrator
-              moves and resizes its channel panels off raw mouse events on thin
-              edge hit-areas; there is no touch equivalent, so Android doesn't
-              mount it (see App.jsx) and must not offer the way in either. */}
-          {!isAndroid && (
-          <div style={card}>
-            <span style={eyebrow}>Trace Configurator</span>
-            <button onClick={onOpenCalibrator} style={{ width: "100%", padding: 13, borderRadius: 9, border: `1px solid ${C.blue}`,
-              background: "linear-gradient(135deg,#16243f,#11151d)", color: "#fff", fontSize: 13, fontWeight: 800, letterSpacing: .5,
-              cursor: "pointer", fontFamily: FONT.ui, display: "flex", alignItems: "center", justifyContent: "center", gap: 8 }}>
-              Open Trace Configurator <span style={{ fontSize: 15 }}>→</span>
-            </button>
-            <div style={{ fontSize: 10, color: C.textDim, lineHeight: 1.7 }}>
-              The Calibrator traces a reference lap from an onboard image to build the benchmark the Coach measures you against.
-            </div>
-          </div>
-          )}
-        </div>
+            {/* Desktop only. The Calibrator moves and resizes its channel panels off
+                raw mouse events on thin edge hit-areas; there is no touch equivalent,
+                so Android doesn't mount it (see App.jsx) and must not offer it. */}
+            {!isAndroid && (
+              <Row label="Trace configurator" text="Trace a reference lap from an onboard image for the coach to measure you against.">
+                <Btn onClick={onOpenCalibrator}>Open configurator</Btn>
+              </Row>
+            )}
+          </Section>
 
-        {/* RIGHT */}
-        <div style={{ flex: "1 1 420px", minWidth: "min(320px, var(--col-min))", display: "flex", flexDirection: "column", gap: 16 }}>
-
-          {/* Appearance · Team Skin — recolours the whole app; selecting applies live */}
-          <div style={card}>
-            <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 10 }}>
-              <span style={eyebrow}>Appearance · Team Skin</span>
-              {activeDriver && <span style={perDriverNote}>Saved for {activeDriver}</span>}
-            </div>
-            <div style={{ display: "flex", flexDirection: "column", gap: 9 }}>
-              {SKINS.map((s) => {
-                const on = activeSkin === s.id;
-                return (
-                  <button key={s.id} onClick={() => setActiveSkin(s.id)} title={`Apply ${s.name} skin`} style={{
-                    display: "flex", alignItems: "center", gap: 13, textAlign: "left", width: "100%",
-                    background: on ? C.elevated : C.inset,
-                    border: `1px solid ${on ? C.blue : C.borderInput}`,
-                    borderRadius: 10, padding: "11px 13px", cursor: "pointer", fontFamily: FONT.ui,
-                    boxShadow: on ? `0 0 0 1px ${C.accent55}` : "none" }}>
-                    <span style={{ display: "flex", gap: 3, flex: "none" }}>
-                      <span style={{ width: 10, height: 26, borderRadius: 2, background: s.chips[0] }} />
-                      <span style={{ width: 10, height: 26, borderRadius: 2, background: s.chips[1], border: `1px solid ${C.borderStrong}` }} />
-                    </span>
-                    <div style={{ flex: 1, minWidth: 0 }}>
-                      <div style={{ fontSize: 13, fontWeight: 800, color: on ? "#fff" : C.textHi }}>{s.name}</div>
-                      <div style={{ fontSize: 10, color: C.textDim, fontFamily: FONT.mono, marginTop: 2 }}>{s.descriptor}</div>
+          {/* ── Drivers ── */}
+          <Section id="drivers" title="Drivers" note={`${drivers.length} ${drivers.length === 1 ? "driver" : "drivers"}`}>
+            <div style={{ display: "flex", flexWrap: "wrap", gap: "20px 32px", padding: "14px 0 16px" }}>
+              <div style={{ flex: "1 1 min(300px, 100%)", minWidth: 0, display: "flex", flexDirection: "column", gap: 10 }}>
+                {drivers.map(d => {
+                  const beingEdited = editingName === d.name;
+                  return (
+                    <div key={d.name} style={{ display: "flex", flexWrap: "wrap", alignItems: "center", gap: "4px 14px", padding: "10px 10px 10px 14px", borderRadius: 8,
+                      background: C.inset, border: `1px solid ${beingEdited ? C.edge : C.line}` }}>
+                      <DriverTile driver={d} avatar={avatars[d.name]} size={44} text={d.number || undefined} />
+                      <div style={{ flex: "1 1 110px", minWidth: 0 }}>
+                        <div style={{ fontSize: 16, fontWeight: 700, overflowWrap: "anywhere" }}>{d.name}</div>
+                        <p style={{ ...help, overflowWrap: "anywhere" }}>{d.team || "No team"}</p>
+                        {d.name === activeDriver && <p style={{ ...help, fontWeight: 600, color: C.ink }}>Driving now</p>}
+                      </div>
+                      <div style={{ display: "flex", flex: "none" }}>
+                        {onEditDriver && <Btn kind="quiet" onClick={() => startEdit(d)} aria-label={`Edit ${d.name}`}>Edit</Btn>}
+                        {onDeleteDriver && drivers.length > 1 && (
+                          <Btn kind="quiet" danger onClick={() => setRemoving(d.name)} aria-label={`Remove ${d.name}`}>Remove</Btn>
+                        )}
+                      </div>
                     </div>
-                    <span style={{ width: 20, height: 20, borderRadius: "50%", flex: "none",
-                      display: "flex", alignItems: "center", justifyContent: "center",
-                      background: on ? C.accent : "transparent",
-                      border: on ? "none" : `2px solid ${C.borderStrong}` }}>
-                      {on && (
-                        <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="3.5" strokeLinecap="round" strokeLinejoin="round" style={{ color: C.onAccent }}>
-                          <path d="M20 6 9 17l-5-5" />
-                        </svg>
-                      )}
-                    </span>
-                  </button>
-                );
-              })}
-            </div>
-            <div style={{ fontSize: 11, color: C.textDim, lineHeight: 1.6 }}>
-              Selecting a skin restyles the whole app — surfaces, accents, textures and numerals — and applies instantly. Data colours (sector purple / green / yellow) are held constant across every skin so timing always reads the same.
-            </div>
-          </div>
-
-          {/* Driver Profile · Backup — export the active driver's whole profile to a
-              file (laps + sectors + track maps + photo + prefs) and import it back. */}
-          <div style={card}>
-            <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 10 }}>
-              <span style={eyebrow}>Driver Profile · Backup</span>
-              {activeDriver && <span style={perDriverNote}>{activeDriver}</span>}
-            </div>
-            <div style={{ fontSize: 11, color: C.textDim, lineHeight: 1.6 }}>
-              Save <b style={{ color: C.textMuted }}>{activeDriver || "the active driver"}</b>'s whole profile — every lap with telemetry, sector times, saved track maps, photo and preferences — to one file, to keep as a backup or move to another PC. Your API key is never included.
-            </div>
-            <div style={{ display: "flex", gap: 9, flexWrap: "wrap" }}>
-              <button onClick={exportActiveProfile} disabled={backupBusy || !activeDriver}
-                style={{ ...testBtn, border: `1px solid ${C.blue}`, background: "#16243f", color: "#fff", opacity: backupBusy || !activeDriver ? .5 : 1, cursor: backupBusy || !activeDriver ? "default" : "pointer" }}>
-                ⭳ Export Profile
-              </button>
-              <input ref={profileFileRef} type="file" accept="application/json,.json" onChange={pickProfileFile} style={{ display: "none" }} />
-              <button onClick={() => profileFileRef.current?.click()} disabled={backupBusy}
-                style={{ ...testBtn, opacity: backupBusy ? .5 : 1, cursor: backupBusy ? "default" : "pointer" }}>
-                ⭱ Import Profile…
-              </button>
-            </div>
-
-            {pendingImport && (
-              <div style={{ display: "flex", flexDirection: "column", gap: 9, background: C.inset, border: `1px solid ${C.borderInput}`, borderRadius: 9, padding: "12px 13px" }}>
-                <div style={{ fontSize: 12, color: "#fff", fontWeight: 700 }}>“{pendingImport.name}” is already on the roster</div>
-                <div style={{ fontSize: 11, color: C.textDim, lineHeight: 1.6 }}>
-                  Bring it in as a separate copy, or overwrite that profile's current laps, track maps, photo and preferences?
-                </div>
-                <div style={{ display: "flex", gap: 9, flexWrap: "wrap" }}>
-                  <button onClick={() => runImport(pendingImport.payload, { name: uniqueCopyName(pendingImport.name), overwrite: false })}
-                    style={{ ...testBtn, border: `1px solid ${C.blue}`, background: "#16243f", color: "#fff" }}>Import as copy</button>
-                  <button onClick={() => runImport(pendingImport.payload, { name: pendingImport.name, overwrite: true })}
-                    style={{ ...testBtn, border: `1px solid ${C.red}`, color: C.red }}>Overwrite {pendingImport.name}</button>
-                  <button onClick={() => setPendingImport(null)} style={testBtn}>Cancel</button>
-                </div>
+                  );
+                })}
               </div>
-            )}
-
-            {backupMsg && (
-              <div style={{ fontSize: 11, color: backupMsg.kind === "ok" ? C.green : C.red, fontFamily: FONT.mono, lineHeight: 1.5 }}>
-                {backupMsg.kind === "ok" ? "✓ " : "✗ "}{backupMsg.text}
-              </div>
-            )}
-          </div>
-
-          {/* Driver Roster */}
-          <div style={card}>
-            <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between" }}>
-              <span style={eyebrow}>Driver Roster · {editingName ? "Edit" : "Sign Up"}</span>
-              <span style={{ fontSize: 9, letterSpacing: 1, color: C.blue, fontWeight: 700, fontFamily: FONT.mono }}>{drivers.length} SIGNED</span>
-            </div>
-            <div style={{ display: "flex", gap: 18, flexWrap: "wrap" }}>
-              <div style={{ flex: "1 1 240px", minWidth: "min(220px, var(--col-min))", display: "flex", flexDirection: "column", gap: 12 }}>
-                <div style={{ display: "grid", gridTemplateColumns: "1fr 90px", gap: 12 }}>
-                  <div style={{ display: "flex", flexDirection: "column", gap: 7 }}>
-                    <label style={label}>Driver Name</label>
-                    <input value={sName} onChange={e => setSName(e.target.value)} placeholder="e.g. JORDAN REYES" style={{ ...input, fontFamily: FONT.ui }} />
-                  </div>
-                  <div style={{ display: "flex", flexDirection: "column", gap: 7 }}>
-                    <label style={label}>Number</label>
-                    <input value={sNumber} onChange={e => setSNumber(e.target.value)} placeholder="00" style={{ ...input, color: C.cyan }} />
-                  </div>
+              <form onSubmit={(e) => { e.preventDefault(); submit(); }} style={{ flex: "1 1 min(320px, 100%)", minWidth: 0, display: "flex", flexDirection: "column", gap: 14 }}>
+                <h3 style={{ margin: 0, fontSize: 17, fontWeight: 700 }}>{editingName ? `Edit ${editingName}` : "Add a driver"}</h3>
+                <div style={{ display: "grid", gridTemplateColumns: "minmax(0, 1fr) 90px", gap: 12 }}>
+                  <Labelled id="driver-name" text="Name">
+                    <input id="driver-name" value={sName} onChange={e => setSName(e.target.value)} autoComplete="off" style={field} />
+                  </Labelled>
+                  <Labelled id="driver-number" text="Number">
+                    <input id="driver-number" inputMode="numeric" value={sNumber} onChange={e => setSNumber(e.target.value)} autoComplete="off" style={field} />
+                  </Labelled>
                 </div>
-                <div style={{ display: "flex", flexDirection: "column", gap: 7 }}>
-                  <label style={label}>Team</label>
-                  <input value={sTeam} onChange={e => setSTeam(e.target.value)} placeholder="e.g. Velocity Works" style={{ ...input, fontFamily: FONT.ui }} />
-                </div>
-                <div style={{ display: "flex", flexDirection: "column", gap: 7 }}>
-                  <label style={label}>Livery Colour</label>
-                  <div style={{ display: "flex", gap: 9, flexWrap: "wrap" }}>
-                    {LIVERY_COLORS.map(c => (
-                      <button key={c} onClick={() => setSColor(c)} style={{ width: 32, height: 32, flex: "none", borderRadius: 9, cursor: "pointer",
-                        background: c, border: `2px solid ${sColor === c ? "#fff" : "transparent"}`, boxShadow: sColor === c ? `0 0 0 1px ${c}` : "none" }} />
+                <Labelled id="driver-team" text="Team">
+                  <input id="driver-team" value={sTeam} onChange={e => setSTeam(e.target.value)} autoComplete="off" style={field} />
+                </Labelled>
+                <div>
+                  <div id="driver-colour" style={{ fontSize: 15, fontWeight: 600, marginBottom: 6 }}>Car colour</div>
+                  <div role="group" aria-labelledby="driver-colour" style={{ display: "flex", flexWrap: "wrap", gap: 8, padding: 2 }}>
+                    {LIVERY_COLORS.map((c, n) => (
+                      <button key={c} type="button" aria-label={LIVERY_NAMES[n]} aria-pressed={sColor === c} onClick={() => setSColor(c)}
+                        style={{ width: 44, height: 44, padding: 0, borderRadius: 8, cursor: "pointer", background: c,
+                          border: `3px solid ${C.surface}`, boxShadow: `0 0 0 2px ${sColor === c ? C.text : "transparent"}` }} />
                     ))}
                   </div>
                 </div>
-                <div style={{ display: "flex", flexDirection: "column", gap: 7 }}>
-                  <label style={label}>Driver Photo</label>
-                  <div style={{ display: "flex", alignItems: "center", gap: 12 }}>
-                    <input ref={fileRef} type="file" accept="image/*" onChange={pickAvatar} style={{ display: "none" }} />
-                    <button onClick={() => fileRef.current?.click()} title="Upload a photo" style={{ width: 52, height: 52, flex: "none", borderRadius: "50%",
-                      cursor: "pointer", overflow: "hidden", padding: 0, background: C.inset,
-                      border: `1px solid ${sAvatar ? sColor : C.borderInput}`, display: "flex", alignItems: "center", justifyContent: "center" }}>
-                      {sAvatar
-                        ? <img src={sAvatar} alt="" style={{ width: "100%", height: "100%", objectFit: "cover" }} />
-                        : <span style={{ fontSize: 22, color: C.textDim, lineHeight: 1 }}>+</span>}
-                    </button>
-                    <div style={{ display: "flex", flexDirection: "column", gap: 5, alignItems: "flex-start" }}>
-                      <button onClick={() => fileRef.current?.click()} style={{ ...testBtn, padding: "7px 12px" }}>{sAvatar ? "Change" : "Upload photo"}</button>
-                      {sAvatar && <button onClick={() => { setSAvatar(null); setAvatarErr(""); setAvatarTouched(true); }} style={{ background: "none", border: "none", color: C.textDim,
-                        fontSize: 10, letterSpacing: .5, cursor: "pointer", padding: 0, fontFamily: FONT.ui }}>Remove</button>}
-                    </div>
-                  </div>
-                  {avatarErr && <span style={{ fontSize: 10, color: C.red }}>{avatarErr}</span>}
+                <div style={{ display: "flex", flexWrap: "wrap", alignItems: "center", gap: 10 }}>
+                  <input ref={fileRef} type="file" accept="image/*" onChange={pickAvatar} style={{ display: "none" }} />
+                  {sAvatar && <img src={sAvatar} alt="Driver photo" style={{ width: 52, height: 52, borderRadius: 10, objectFit: "cover" }} />}
+                  <Btn onClick={() => fileRef.current?.click()}>{sAvatar ? "Change photo" : "Upload photo"}</Btn>
+                  {sAvatar && <Btn kind="quiet" onClick={() => { setSAvatar(null); setAvatarErr(""); setAvatarTouched(true); }}>Remove photo</Btn>}
                 </div>
-                {formErr && <span style={{ fontSize: 10, color: C.red }}>{formErr}</span>}
-                <div style={{ display: "flex", gap: 9 }}>
-                  <button onClick={submit} disabled={!sName.trim()} style={{ flex: 1, padding: 13, borderRadius: 9, border: `1px solid ${C.blue}`,
-                    background: sName.trim() ? "linear-gradient(135deg,#3671C6,#2a5aa0)" : C.inset, color: sName.trim() ? "#fff" : C.textFaint,
-                    fontSize: 13, fontWeight: 800, letterSpacing: 1, cursor: sName.trim() ? "pointer" : "default", fontFamily: FONT.ui,
-                    display: "flex", alignItems: "center", justifyContent: "center", gap: 8 }}>
-                    {editingName ? "SAVE CHANGES" : <>SIGN DRIVER <span style={{ fontSize: 15 }}>→</span></>}
-                  </button>
-                  {editingName && (
-                    <button onClick={resetForm} style={{ ...testBtn, padding: "13px 16px" }}>Cancel</button>
-                  )}
+                {(avatarErr || formErr) && <p role="alert" style={{ ...help, color: C.red }}>{avatarErr || formErr}</p>}
+                <div style={{ display: "flex", flexWrap: "wrap", gap: 10 }}>
+                  <Btn type="submit" kind="cta" disabled={!sName.trim()}>{editingName ? "Save changes" : "Add driver"}</Btn>
+                  {editingName && <Btn onClick={resetForm}>Cancel</Btn>}
                 </div>
-              </div>
-              <div style={{ flex: "1 1 200px", minWidth: "min(200px, var(--col-min))", display: "flex", flexDirection: "column", gap: 9 }}>
-                <span style={{ fontSize: 9, letterSpacing: 1.5, color: C.textDim, textTransform: "uppercase" }}>Current Roster</span>
-                <div style={{ display: "flex", flexDirection: "column", gap: 6, maxHeight: 240, overflowY: "auto", paddingRight: 4 }}>
-                  {drivers.map(d => {
-                    const beingEdited = editingName === d.name;
-                    return (
-                    <div key={d.name} style={{ display: "flex", alignItems: "center", gap: 10, background: beingEdited ? C.elevated : C.inset,
-                      border: `1px solid ${beingEdited ? C.blue : d.name === activeDriver ? d.color : C.line}`, borderRadius: 9, padding: "8px 11px" }}>
-                      <span style={{ width: 30, height: 30, flex: "none", borderRadius: 8, overflow: "hidden", background: d.color + "1f", border: `1px solid ${d.color}`,
-                        display: "flex", alignItems: "center", justifyContent: "center", fontFamily: FONT.cond, fontWeight: 700, fontSize: 15, color: d.color }}>
-                        {avatars[d.name]
-                          ? <img src={avatars[d.name]} alt="" style={{ width: "100%", height: "100%", objectFit: "cover" }} />
-                          : (d.number || d.name.slice(0, 2).toUpperCase())}
-                      </span>
-                      <div style={{ flex: 1, minWidth: 0 }}>
-                        <div style={{ fontSize: 12, fontWeight: 700, color: "#fff", whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>{d.name}</div>
-                        <div style={{ fontSize: 10, color: C.textDim, whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>{d.team || "Unassigned"}</div>
-                      </div>
-                      {onEditDriver && (
-                        <button onClick={() => startEdit(d)} title={`Edit ${d.name}`} aria-label={`Edit ${d.name}`} style={{ flex: "none",
-                          width: 24, height: 24, borderRadius: 6, border: `1px solid ${beingEdited ? C.blue : C.line}`, background: "transparent",
-                          color: beingEdited ? C.blue : C.textDim, cursor: "pointer", fontSize: 12, lineHeight: 1, display: "flex", alignItems: "center", justifyContent: "center" }}>✎</button>
-                      )}
-                      {onDeleteDriver && drivers.length > 1 && (
-                        <button onClick={() => { if (editingName === d.name) resetForm(); onDeleteDriver(d.name); }} title={`Remove ${d.name}`} aria-label={`Remove ${d.name}`} style={{ flex: "none",
-                          width: 24, height: 24, borderRadius: 6, border: `1px solid ${C.line}`, background: "transparent", color: C.textDim,
-                          cursor: "pointer", fontSize: 12, lineHeight: 1, display: "flex", alignItems: "center", justifyContent: "center" }}>✕</button>
-                      )}
-                    </div>
-                    );
-                  })}
-                </div>
-              </div>
+              </form>
             </div>
-          </div>
-        </div>
+          </Section>
 
-        {/* About — the running build's version. The only place the app states which
-            version is actually installed (the update banner names the *latest*
-            release, and only when one is newer), so it's what "which version are you
-            on?" gets answered from. Click to copy, like the addresses above. */}
-        <div style={{ flex: "1 1 100%", display: "flex", alignItems: "center", gap: 10,
-          borderTop: `1px solid ${C.line}`, paddingTop: 12, marginTop: 2 }}>
-          <span style={{ ...eyebrow, fontSize: 9, letterSpacing: 1.5, color: C.textFaint }}>F1 Coach</span>
-          <button onClick={() => copy(APP_VERSION)} title={`Copy version ${APP_VERSION}`} style={{
-            display: "flex", alignItems: "center", gap: 7, background: "transparent",
-            border: `1px solid ${copied === APP_VERSION ? C.green : "transparent"}`,
-            borderRadius: 7, padding: "3px 8px", cursor: "pointer" }}>
-            <span style={{ fontSize: 11, fontWeight: 700, letterSpacing: 1, fontFamily: FONT.mono,
-              color: copied === APP_VERSION ? C.green : C.textDim }}>v{APP_VERSION}</span>
-            <span style={{ fontSize: 9, fontWeight: 700, letterSpacing: .5, fontFamily: FONT.ui,
-              color: copied === APP_VERSION ? C.green : C.textFaintest }}>{copied === APP_VERSION ? "✓ COPIED" : "COPY"}</span>
-          </button>
+          {/* ── Leaderboards ── the master switch, what your board identity
+              actually is, and the only place a published lap can be taken back. */}
+          <Section id="boards" title="Leaderboards">
+            <LeaderboardSettings enabled={leaderboardEnabled} setEnabled={setLeaderboardEnabled} driver={driverProfile} />
+          </Section>
+
+          {/* ── Backup ── the active driver's whole profile, out to a file and back. */}
+          <Section id="backup" title="Backup">
+            <Row first label={activeDriver ? `${activeDriver}’s profile` : "Driver profile"}
+              text="Every lap, track map, photo and preference in one file, to keep safe or move to another PC. Your API key is never included."
+              below={(pendingImport || backupMsg) && (
+                <>
+                  {pendingImport && (
+                    <div role="alert" style={{ display: "flex", flexDirection: "column", gap: 10, background: C.inset, border: `1px solid ${C.ctl}`, borderRadius: 8, padding: "14px 16px" }}>
+                      <div style={rowLabel}>“{pendingImport.name}” is already on the roster</div>
+                      <p style={help}>Bring it in as a separate copy, or overwrite that profile’s current laps, track maps, photo and preferences?</p>
+                      <div style={{ display: "flex", gap: 10, flexWrap: "wrap" }}>
+                        <Btn kind="cta" onClick={() => runImport(pendingImport.payload, { name: uniqueCopyName(pendingImport.name), overwrite: false })}>Import as copy</Btn>
+                        <Btn danger onClick={() => runImport(pendingImport.payload, { name: pendingImport.name, overwrite: true })}>Overwrite {pendingImport.name}</Btn>
+                        <Btn kind="quiet" onClick={() => setPendingImport(null)}>Cancel</Btn>
+                      </div>
+                    </div>
+                  )}
+                  {backupMsg && <p role="status" style={{ ...help, fontWeight: 600, color: backupMsg.kind === "ok" ? C.green : C.red }}>{backupMsg.text}</p>}
+                </>
+              )}>
+              <div style={{ display: "flex", flexWrap: "wrap", gap: 10 }}>
+                <input ref={profileFileRef} type="file" accept="application/json,.json" onChange={pickProfileFile} style={{ display: "none" }} />
+                <Btn kind="cta" onClick={exportActiveProfile} disabled={backupBusy || !activeDriver}>Export profile</Btn>
+                <Btn onClick={() => profileFileRef.current?.click()} disabled={backupBusy}>Import profile</Btn>
+              </div>
+            </Row>
+          </Section>
+
+          {compact && <div>{version}</div>}
         </div>
       </div>
-    </div>
+
+      {removing && (
+        <ConfirmDialog title={`Remove ${removing}?`} confirmLabel="Remove driver" danger
+          onCancel={() => setRemoving(null)}
+          onConfirm={() => { if (editingName === removing) resetForm(); onDeleteDriver(removing); setRemoving(null); }}>
+          Their laps, track maps, photo and downloaded references are deleted too. Export the profile first if you might want them back.
+        </ConfirmDialog>
+      )}
+    </main>
   );
 }
-
-const testBtn = {
-  flex: "none", padding: "9px 16px", borderRadius: 8, border: `1px solid ${C.borderStrong}`,
-  background: C.inset, color: C.textBody, fontSize: 12, fontWeight: 700, letterSpacing: .3,
-  cursor: "pointer", fontFamily: FONT.ui,
-};
-
-const perDriverNote = {
-  fontSize: 9, letterSpacing: 1, color: C.blue, fontWeight: 700, fontFamily: FONT.mono,
-  textTransform: "uppercase", whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis",
-};

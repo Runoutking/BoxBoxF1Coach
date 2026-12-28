@@ -2,6 +2,11 @@ import React from "react";
 import { createRoot } from "react-dom/client";
 import App from "./App.jsx";
 import ErrorBoundary, { CrashPanel } from "./components/ErrorBoundary.jsx";
+import { applyTheme, savedTheme } from "./lib/ui/skins.js";
+
+// Before the first render, so a light-mode driver never sees a dark first frame.
+const theme = savedTheme();
+applyTheme(theme.skin, theme.mode);
 
 // The LAST-RESORT boundary. If the throw came from the shell itself there is no
 // working part of the UI left to return to, so the only honest offer is a
