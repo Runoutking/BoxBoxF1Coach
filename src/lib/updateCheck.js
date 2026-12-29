@@ -9,7 +9,7 @@
 
 import { isAndroid } from "./env.js";
 
-const REPO = "therealbeno82/BoxBoxF1Coach";
+const REPO = "Runoutking/BoxBoxF1Coach";
 const LATEST_URL = `https://api.github.com/repos/${REPO}/releases/latest`;
 
 // The version this build reports. Vite replaces the __APP_VERSION__ token at
