@@ -416,7 +416,9 @@ same corners after each change.
   **Auto-Set** beside **Full-Scale Force** after 2–3 clean laps.
 - **The status pill** says when force is deliberately off: *PAUSED · FFB RELEASED*,
   *AI DRIVING · FFB RELEASED* (the qualifying run-up) and *AI START · FFB HELD* (the Time
-  Trial start hold).
+  Trial start hold). **Time trial start**, under Output and safety, sets whether that hold
+  ends a second after a restart (*During run-up*) or as the car crosses the line (*At the
+  start line*).
 - **Export trace** saves the last ~45 seconds of output while a wheel is open. If the wheel
   feels wrong, drive the corner that shows it, press Export trace straight away, and attach
   the file to your report with your wheel model and settings.

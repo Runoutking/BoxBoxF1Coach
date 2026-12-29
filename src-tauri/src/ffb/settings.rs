@@ -76,6 +76,23 @@ pub enum ScrubTrigger {
     Limit,
 }
 
+/// When the force returns after a Time Trial (re)start, where the game puts the
+/// car down on a run-up to the line. It was a fixed countdown (`tt_start_hold_sec`,
+/// 6 s) from the moment the game's frames resumed, which is about as long as the
+/// run-up itself: whichever ended first decided whether the wheel was live
+/// before the line, so it differed from one restart to the next.
+#[derive(Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Default, Debug)]
+#[serde(rename_all = "camelCase")]
+pub enum TtStartRelease {
+    /// Held through the whole run-up; the force is back as the car crosses the
+    /// line.
+    #[default]
+    Line,
+    /// Back a moment after the car is placed (`TT_SETTLE_MS`), so the run-up is
+    /// driven with force.
+    RunUp,
+}
+
 /// Where the lockup / wheelspin / scrub vibration is rendered.
 #[derive(Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Default, Debug)]
 #[serde(rename_all = "camelCase")]
@@ -114,7 +131,11 @@ pub struct FfbSettings {
     pub braking_invert: bool,
     pub max_output: f32,
     pub soft_start_sec: f32,
+    /// The start hold of One-Shot Qualifying, in seconds. Time Trial no longer
+    /// reads it: see `tt_start_release`.
     pub tt_start_hold_sec: f32,
+    /// Time Trial: force back during the run-up, or at the line.
+    pub tt_start_release: TtStartRelease,
     pub run_up_release_m: f32,
     pub min_force: f32,
     /// Judder from a locked REAR wheel (a downshift or lift with too much engine
@@ -230,6 +251,7 @@ impl Default for FfbSettings {
             max_output: 1.00,
             soft_start_sec: 0.50,
             tt_start_hold_sec: 6.00,
+            tt_start_release: TtStartRelease::Line,
             run_up_release_m: 500.0,
             min_force: 0.00,
             rear_lockup_strength: 0.40,
@@ -309,6 +331,7 @@ impl FfbSettings {
             max_output: f(self.max_output, 0.0, 1.0, d.max_output),
             soft_start_sec: f(self.soft_start_sec, 0.0, 2.0, d.soft_start_sec),
             tt_start_hold_sec: f(self.tt_start_hold_sec, 0.0, 10.0, d.tt_start_hold_sec),
+            tt_start_release: self.tt_start_release,
             run_up_release_m: f(self.run_up_release_m, 0.0, 2000.0, d.run_up_release_m),
             min_force: f(self.min_force, 0.0, 0.3, d.min_force),
             rear_lockup_strength: f(self.rear_lockup_strength, 0.0, 1.0, d.rear_lockup_strength),
@@ -475,6 +498,19 @@ mod tests {
         assert_eq!(wild.abs_strength, FfbSettings::default().abs_strength);
         assert_eq!((wild.tyre_damage_strength, wild.brake_tick_strength), (0.0, 1.0));
         assert_eq!(wild.smoother_shape, SmootherShape::Bessel);
+    }
+
+    /// The Time Trial start choice, as the FFB tab sends it. A profile saved
+    /// before it existed holds to the line, the cautious of the two.
+    #[test]
+    fn the_time_trial_start_choice_speaks_the_ui_vocabulary() {
+        let s: FfbSettings = serde_json::from_str(r#"{"ttStartRelease":"runUp"}"#).unwrap();
+        assert_eq!(s.tt_start_release, TtStartRelease::RunUp);
+        assert_eq!(s.sanitized().tt_start_release, TtStartRelease::RunUp);
+        let old: FfbSettings = serde_json::from_str(r#"{"ttStartHoldSec":6.0}"#).unwrap();
+        assert_eq!(old.tt_start_release, TtStartRelease::Line);
+        let json = serde_json::to_string(&FfbSettings::default()).unwrap();
+        assert!(json.contains(r#""ttStartRelease":"line""#), "{json}");
     }
 
     /// Load Sensitivity, Load Reference, Slew Limit, Crash Protection, Wheel Tug,

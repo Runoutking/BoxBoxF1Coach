@@ -52,6 +52,7 @@ export const DEFAULT_FFB_SETTINGS = {
   maxOutput: 1.0,
   softStartSec: 0.50,
   ttStartHoldSec: 6.0,
+  ttStartRelease: "line",
   runUpReleaseM: 500,
   minForce: 0.0,
   rearLockupStrength: 0.40,
@@ -125,9 +126,23 @@ const clean = (s) => {
 // setting or profile from before it existed is given exactly that, so nobody's
 // rear judder moves until they move it — the default (22.4) is that of the
 // default front pitch, which would be wrong for anyone who had tuned the front.
-const upgrade = (s) => (s && s.rearLockupHz == null && Number.isFinite(s.lockupHz)
-  ? { ...s, rearLockupHz: Math.round(s.lockupHz * 0.8 * 10) / 10 }
-  : s);
+//
+// The Time Trial start used to share AI Start Hold's countdown. It is a choice
+// of its own now (force back during the run-up, or at the line), so a setting
+// or profile saved before that is given the one its countdown was closest to:
+// a short or switched-off hold meant force in the run-up, anything longer meant
+// waiting for about the line.
+const upgrade = (s) => {
+  if (!s) return s;
+  let out = s;
+  if (out.rearLockupHz == null && Number.isFinite(out.lockupHz)) {
+    out = { ...out, rearLockupHz: Math.round(out.lockupHz * 0.8 * 10) / 10 };
+  }
+  if (out.ttStartRelease == null && Number.isFinite(out.ttStartHoldSec)) {
+    out = { ...out, ttStartRelease: out.ttStartHoldSec < 3 ? "runUp" : "line" };
+  }
+  return out;
+};
 
 const hasSavedSettings = () => !!localStorage.getItem(SETTINGS_KEY);
 

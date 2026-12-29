@@ -21,8 +21,8 @@ use super::effects::{
     self, BrakeMarker, Osc, RoadEvents, SoftRumble, CUES, CUE_LOCKUP, CUE_REAR_LOCK, CUE_SCRUB, CUE_SPIN,
 };
 use super::settings::{
-    clampf, signf, CollapseMode, FfbSettings, FfbSignals, RumbleRenderer, ScrubTrigger, TyreModel,
-    FFB_MAX_HZ, FFB_MIN_HZ, FFB_REARM_MS,
+    clampf, signf, CollapseMode, FfbSettings, FfbSignals, RumbleRenderer, ScrubTrigger, TtStartRelease,
+    TyreModel, FFB_MAX_HZ, FFB_MIN_HZ, FFB_REARM_MS,
 };
 use super::filters::{ema_alpha, TorqueSmoother};
 use super::predictor::TelemetryPredictor;
@@ -37,6 +37,18 @@ use crate::telemetry::SharedTelemetry;
 fn session_has_ai_lap_start(t: u8) -> bool {
     t == 9 || t == 14 || t == 18 // One-Shot Q, One-Shot Shootout, Time Trial
 }
+
+const SESSION_TIME_TRIAL: u8 = 18;
+
+/// Time Trial start: how long the force stays off after the car is put down,
+/// whichever release the driver chose. The car arrives at speed with the wheel
+/// wherever the last lap left it, so the first forces are not ones to hand over
+/// at full strength; a second covers that and the first stale Lap Data.
+const TT_SETTLE_MS: i64 = 1_000;
+/// Time Trial start, released at the line: the longest the force waits for the
+/// line. A run-up is a few seconds; a car stopped short of the line must not
+/// leave the wheel dead for good.
+const TT_LINE_MAX_MS: i64 = 20_000;
 
 const PI: f32 = std::f32::consts::PI;
 
@@ -280,6 +292,10 @@ struct Engine {
     tt_hold_until_ms: i64,
     tt_check_ms: i64,
     tt_pending: bool,
+    /// Time Trial start (see `TT_SETTLE_MS`, `TT_LINE_MAX_MS`): the end of the
+    /// settle, and how long the wait for the line may still run (0 = not waiting).
+    tt_settle_until_ms: i64,
+    tt_line_until_ms: i64,
     /// Software rumble (one oscillator per cue) and the Test Rumble oscillator.
     soft_rumble: SoftRumble,
     test_osc: Osc,
@@ -357,6 +373,8 @@ impl Engine {
             tt_hold_until_ms: 0,
             tt_check_ms: 0,
             tt_pending: false,
+            tt_settle_until_ms: 0,
+            tt_line_until_ms: 0,
             soft_rumble: SoftRumble::default(),
             test_osc: Osc::default(),
             prev_sideslip: 0.0,
@@ -618,14 +636,18 @@ impl Engine {
                 || ai_run_up_held
                 || stats.ai_controls_car.load(Ordering::Relaxed);
 
-            // AI start hold (Time Trial / one-shot & hot-lap qualifying).
+            // Start hold (Time Trial / one-shot & hot-lap qualifying).
             let sess = stats.session_type.load(Ordering::Relaxed);
             let ai_start_mode = session_has_ai_lap_start(sess);
             let entered_mode = ai_start_mode && !session_has_ai_lap_start(self.prev_session_type);
+            let entered_tt = sess == SESSION_TIME_TRIAL && self.prev_session_type != SESSION_TIME_TRIAL;
             self.prev_session_type = sess;
 
             let lap_dist = stats.get_lap_distance();
             let dropped = lap_dist < self.prev_lap_dist - 100.0;
+            // The car was put down short of the line: the game counts a run-up
+            // as NEGATIVE lap distance, and nothing else makes it negative.
+            let placed = lap_dist < 0.0 && self.prev_lap_dist >= 0.0;
             self.prev_lap_dist = lap_dist;
             let rearmed = streak != self.prev_streak;
             self.prev_streak = streak;
@@ -634,7 +656,37 @@ impl Engine {
             }
 
             let mut tt_hold = false;
-            if ai_start_mode && c.tt_start_hold_sec > 0.01 {
+            if sess == SESSION_TIME_TRIAL {
+                // Time Trial is tied to the PLACE, not to a clock. It used to
+                // share the countdown below (6 s from the frames resuming),
+                // and the run-up to the line takes about that long, so the
+                // force was back before the line on one restart and after it
+                // on the next. Now: a short settle after the car is put down,
+                // then either the force is back (`RunUp`) or it waits for the
+                // line (`Line`).
+                //
+                // `placed` arms it as well as a freeze: a restart quick enough
+                // not to stall the frames for FFB_PAUSE_FREEZE_MS armed nothing
+                // before, which was a second way for two restarts to differ.
+                if rearmed || entered_tt || placed {
+                    self.tt_settle_until_ms = now + TT_SETTLE_MS;
+                    self.tt_line_until_ms = now + TT_LINE_MAX_MS;
+                }
+                let settling = now < self.tt_settle_until_ms;
+                // Let go one soft-start early, so the ramp is complete AT the
+                // line instead of beginning there.
+                let lead_m = s.speed_kmh.max(0.0) / 3.6 * c.soft_start_sec;
+                let before_line = c.tt_start_release == TtStartRelease::Line
+                    && lap_dist < -lead_m
+                    && now < self.tt_line_until_ms;
+                // Once let go it stays let go until the car is placed again:
+                // `lead_m` moves with speed and must not be able to take the
+                // force back a metre later.
+                if !settling && !before_line {
+                    self.tt_line_until_ms = 0;
+                }
+                tt_hold = settling || before_line;
+            } else if ai_start_mode && c.tt_start_hold_sec > 0.01 {
                 if rearmed || entered_mode {
                     self.tt_hold_until_ms = now + (c.tt_start_hold_sec * 1000.0) as i64;
                     self.tt_check_ms = now + 2500;
@@ -1499,6 +1551,130 @@ mod safety_tests {
         assert_eq!(out.torque, 0.0);
         // The lamp's answer must survive the release it explains.
         assert!(stats.tt_holding.load(Ordering::Relaxed), "tt_holding wiped by the release");
+    }
+
+    /// A Time Trial restart, as the engine sees it: the frames resume (a fresh
+    /// engine reads that as a re-arm) with the car `start_m` from the line,
+    /// which it then approaches at `mps`. Returns, per 5 ms tick, whether the
+    /// start hold was on and the lap distance.
+    fn tt_restart(c: &FfbSettings, e: &mut Engine, stats: &AppStats, t0: i64, start_m: f32, mps: f32, ticks: usize) -> Vec<(bool, f32)> {
+        stats.session_type.store(18, Ordering::Relaxed);
+        (0..ticks)
+            .map(|i| {
+                let now = t0 + i as i64 * 5;
+                let d = start_m + mps * (i as f32 * 0.005);
+                stats.last_frame_advance_ms.store(now, Ordering::Relaxed);
+                stats.set_lap_distance(d);
+                let s = FfbTelemetry { speed_kmh: mps * 3.6, ..cornering() };
+                e.compute(&s, c, stats, now, DT);
+                (stats.tt_holding.load(Ordering::Relaxed), d)
+            })
+            .collect()
+    }
+
+    /// Where the hold let go: seconds after the restart, and the lap distance.
+    fn let_go(run: &[(bool, f32)]) -> (f32, f32) {
+        let i = run.iter().position(|(held, _)| !held).expect("the hold never let go");
+        (i as f32 * 0.005, run[i].1)
+    }
+
+    #[test]
+    fn a_time_trial_start_released_at_the_line_waits_for_the_line_whatever_the_run_up() {
+        let c = FfbSettings { tt_start_release: super::TtStartRelease::Line, ..FfbSettings::default() };
+        let lead = 80.0 * c.soft_start_sec;
+        // A short run-up and a long one, either side of the old 6 s countdown.
+        for start in [-250.0f32, -900.0] {
+            let stats = driving();
+            let mut e = Engine::new();
+            let run = tt_restart(&c, &mut e, &stats, NOW, start, 80.0, 3000);
+            let (_, at) = let_go(&run);
+            // One soft start short of the line (and within a tick of it), so
+            // the ramp has finished as the car crosses.
+            assert!(at < 0.0 && (at + lead).abs() < 1.0, "from {start} m: let go at {at} m");
+            assert!(run.iter().skip_while(|(h, _)| *h).all(|(h, _)| !h), "held again after letting go");
+        }
+    }
+
+    #[test]
+    fn a_time_trial_start_released_in_the_run_up_only_settles() {
+        let c = FfbSettings { tt_start_release: super::TtStartRelease::RunUp, ..FfbSettings::default() };
+        for start in [-250.0f32, -900.0] {
+            let stats = driving();
+            let mut e = Engine::new();
+            let (after, at) = let_go(&tt_restart(&c, &mut e, &stats, NOW, start, 80.0, 3000));
+            assert!((after - 1.0).abs() < 0.011, "from {start} m: let go after {after} s");
+            assert!(at < 0.0, "the force must be back before the line, was at {at} m");
+        }
+    }
+
+    /// A restart quick enough not to stall the game's frames used to arm no
+    /// hold at all. The car turning up short of the line is the evidence now.
+    #[test]
+    fn a_time_trial_restart_without_a_freeze_still_holds() {
+        for (release, to_the_line) in [(super::TtStartRelease::Line, true), (super::TtStartRelease::RunUp, false)] {
+            let c = FfbSettings { tt_start_release: release, ..FfbSettings::default() };
+            let stats = driving();
+            let mut e = Engine::new();
+            // Mid-lap, long past the settle of the first tick.
+            let lap = tt_restart(&c, &mut e, &stats, NOW, 1200.0, 80.0, 600);
+            assert!(!lap.last().unwrap().0, "mid-lap, nothing should be held");
+            // Same frame streak, no pause: the car is simply 400 m before the line.
+            let run = tt_restart(&c, &mut e, &stats, NOW + 3000, -400.0, 80.0, 2000);
+            assert!(run[0].0, "{release:?}: a car placed before the line is held");
+            let (after, at) = let_go(&run);
+            if to_the_line {
+                assert!(at > -80.0 * c.soft_start_sec - 1.0, "let go early, at {at} m");
+            } else {
+                assert!((after - 1.0).abs() < 0.011, "let go after {after} s");
+            }
+        }
+    }
+
+    /// Unpausing mid-lap is not a start: a settle, never a wait for a line the
+    /// car has already crossed.
+    #[test]
+    fn a_time_trial_unpause_mid_lap_only_settles() {
+        for release in [super::TtStartRelease::Line, super::TtStartRelease::RunUp] {
+            let c = FfbSettings { tt_start_release: release, ..FfbSettings::default() };
+            let stats = driving();
+            let mut e = Engine::new();
+            let (after, _) = let_go(&tt_restart(&c, &mut e, &stats, NOW, 2000.0, 80.0, 1000));
+            assert!((after - 1.0).abs() < 0.011, "{release:?}: let go after {after} s");
+        }
+    }
+
+    /// A car that never reaches the line (stopped in the run-up) gets its force
+    /// back rather than a dead wheel.
+    #[test]
+    fn a_time_trial_start_does_not_wait_for_the_line_for_ever() {
+        let c = FfbSettings { tt_start_release: super::TtStartRelease::Line, ..FfbSettings::default() };
+        let stats = driving();
+        let mut e = Engine::new();
+        let (after, at) = let_go(&tt_restart(&c, &mut e, &stats, NOW, -300.0, 0.0, 5000));
+        assert_eq!(at, -300.0);
+        assert!((after - 20.0).abs() < 0.011, "let go after {after} s");
+    }
+
+    /// One-Shot Qualifying keeps the countdown it always had, and the Time
+    /// Trial choice does not reach it.
+    #[test]
+    fn one_shot_qualifying_keeps_its_countdown() {
+        for release in [super::TtStartRelease::Line, super::TtStartRelease::RunUp] {
+            let c = FfbSettings { tt_start_release: release, tt_start_hold_sec: 3.0, ..FfbSettings::default() };
+            let stats = driving();
+            stats.session_type.store(9, Ordering::Relaxed);
+            stats.set_lap_distance(-400.0);
+            let mut e = Engine::new();
+            let mut held = Vec::new();
+            for i in 0..1000 {
+                let now = NOW + i * 5;
+                stats.last_frame_advance_ms.store(now, Ordering::Relaxed);
+                e.compute(&cornering(), &c, &stats, now, DT);
+                held.push(stats.tt_holding.load(Ordering::Relaxed));
+            }
+            let after = held.iter().position(|h| !h).unwrap() as f32 * 0.005;
+            assert!((after - 3.0).abs() < 0.011, "{release:?}: let go after {after} s");
+        }
     }
 
     #[test]
