@@ -41,7 +41,7 @@ const NAV = [
 ];
 
 const navBtn = (active, pad) => ({
-  display: "inline-flex", alignItems: "center", gap: 8, minHeight: 44, padding: `0 ${pad}px`,
+  display: "inline-flex", alignItems: "center", minHeight: 44, padding: `0 ${pad}px`,
   borderRadius: 8, border: `1px solid ${active ? C.rim : "transparent"}`,
   background: active ? C.cta : "transparent", color: active ? C.onCta : C.text,
   fontSize: 15, fontWeight: active ? 700 : 600, cursor: "pointer", fontFamily: FONT.ui, whiteSpace: "nowrap",
@@ -440,10 +440,8 @@ export default function Shell({
               <button key={id} type="button" onClick={() => onTab(id)} aria-current={tab === id ? "page" : undefined}
                 style={navBtn(tab === id, tight ? 10 : 14)}>{label}</button>
             ))}
-            <button type="button" onClick={onSettings} title="Settings" aria-label="Settings"
-              aria-current={settingsActive ? "page" : undefined} style={navBtn(settingsActive, tight ? 10 : 14)}>
-              <GearIcon />{!tight && "Settings"}
-            </button>
+            <button type="button" onClick={onSettings} aria-current={settingsActive ? "page" : undefined}
+              style={navBtn(settingsActive, tight ? 10 : 14)}>Settings</button>
           </div>
         </nav>
 
